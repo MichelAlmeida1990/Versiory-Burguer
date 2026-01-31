@@ -47,15 +47,16 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
               fill
               sizes="112px"
               className="object-cover"
-              unoptimized={product.image.includes('supabase.co')}
+              unoptimized={true} // Forçar unoptimized para evitar problemas com Supabase e upstream errors
               onError={(e) => {
                 const target = e.target as HTMLImageElement;
+                target.src = '/images/placeholder.png'; // Fallback opcional se existir
                 target.style.display = 'none';
                 const parent = target.parentElement;
                 if (parent && !parent.querySelector('.image-fallback')) {
                   const fallback = document.createElement('div');
-                  fallback.className = 'image-fallback w-full h-full flex items-center justify-center text-gray-400 text-xs';
-                  fallback.textContent = 'Sem imagem';
+                  fallback.className = 'image-fallback w-full h-full flex items-center justify-center bg-gray-200 text-gray-500 text-[10px] font-bold uppercase text-center p-2';
+                  fallback.textContent = 'Imagem Indisponível';
                   parent.appendChild(fallback);
                 }
               }}
@@ -88,7 +89,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
               {product.description}
             </p>
           </div>
-          
+
           {/* Preço em verde */}
           <div className="mt-2">
             <span className="text-xl font-bold text-green-600">
@@ -109,15 +110,15 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
               fill
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
               className="object-cover"
-              unoptimized={product.image.includes('supabase.co')}
+              unoptimized={true}
               onError={(e) => {
                 const target = e.target as HTMLImageElement;
                 target.style.display = 'none';
                 const parent = target.parentElement;
                 if (parent && !parent.querySelector('.image-fallback')) {
                   const fallback = document.createElement('div');
-                  fallback.className = 'image-fallback w-full h-full flex items-center justify-center text-gray-400';
-                  fallback.textContent = 'Sem imagem';
+                  fallback.className = 'image-fallback w-full h-full flex items-center justify-center bg-gray-200 text-gray-500 font-bold uppercase text-center p-4';
+                  fallback.textContent = 'Imagem Indisponível';
                   parent.appendChild(fallback);
                 }
               }}
@@ -147,7 +148,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
           <p className="text-gray-600 text-sm mb-4 line-clamp-2 flex-1">
             {product.description}
           </p>
-          
+
           {/* Botão */}
           <motion.button
             type="button"

@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware';
 import { CartItem, Product, SelectedOption } from '@/lib/supabase';
 
 interface CartStore {
+  tableId: string | null;
+  setTableId: (id: string | null) => void;
   items: CartItem[];
   addItem: (product: Product, quantity?: number, observations?: string, selectedOptions?: SelectedOption[], totalPrice?: number) => void;
   removeItem: (productId: string, selectedOptions?: SelectedOption[]) => void;
@@ -15,6 +17,8 @@ interface CartStore {
 export const useCartStore = create<CartStore>()(
   persist(
     (set, get) => ({
+      tableId: null,
+      setTableId: (id) => set({ tableId: id }),
       items: [],
       addItem: (product, quantity = 1, observations, selectedOptions, totalPrice) => {
         const items = get().items;
@@ -22,7 +26,7 @@ export const useCartStore = create<CartStore>()(
         const itemKey = selectedOptions && selectedOptions.length > 0
           ? `${product.id}-${JSON.stringify(selectedOptions.sort((a, b) => a.option_id.localeCompare(b.option_id)))}`
           : product.id;
-        
+
         const existingItem = items.find((item) => {
           if (item.selectedOptions && selectedOptions) {
             const itemKey2 = `${item.product.id}-${JSON.stringify(item.selectedOptions.sort((a, b) => a.option_id.localeCompare(b.option_id)))}`;
@@ -30,7 +34,7 @@ export const useCartStore = create<CartStore>()(
           }
           return item.product.id === product.id && !item.selectedOptions && !selectedOptions;
         });
-        
+
         if (existingItem) {
           set({
             items: items.map((item) =>
@@ -43,10 +47,10 @@ export const useCartStore = create<CartStore>()(
           // Usar preço total se fornecido, senão usar preço base
           const finalPrice = totalPrice || product.price;
           set({
-            items: [...items, { 
-              product, 
-              quantity, 
-              observations, 
+            items: [...items, {
+              product,
+              quantity,
+              observations,
               selectedOptions: selectedOptions || undefined,
               // Armazenar preço calculado para exibição
               calculatedPrice: finalPrice
@@ -113,7 +117,7 @@ export const useCartStore = create<CartStore>()(
         }
       },
       clearCart: () => {
-        set({ items: [] });
+        set({ items: [], tableId: null });
       },
       getTotal: () => {
         return get().items.reduce((total, item) => {

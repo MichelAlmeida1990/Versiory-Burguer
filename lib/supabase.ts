@@ -23,6 +23,9 @@ export interface Product {
   image: string;
   category_id: string;
   available: boolean;
+  track_stock?: boolean;
+  stock_quantity?: number;
+  low_stock_threshold?: number;
   restaurant_id?: string | null; // ID do restaurante (UUID ou null)
   created_at: string;
   updated_at: string;
@@ -91,17 +94,6 @@ export interface OrderItem {
   quantity: number;
   price: number;
   observations?: string;
-}
-
-export interface DeliveryArea {
-  id: string;
-  restaurant_id: string;
-  city: string;
-  neighborhood: string;
-  delivery_fee: number;
-  active: boolean;
-  created_at: string;
-  updated_at: string;
 }
 
 

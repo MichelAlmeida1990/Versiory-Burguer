@@ -1,7 +1,5 @@
 "use client";
 
-export const dynamic = 'force-dynamic';
-
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/layout/header";
@@ -155,7 +153,6 @@ export default function NewProductPage() {
       }
 
       const { data: newProduct, error } = await supabase.from("products").insert({
-        restaurant_id: user.id,
         name: formData.name.trim(),
         description: formData.description.trim() || null,
         price: parseFloat(formData.price),

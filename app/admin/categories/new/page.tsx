@@ -1,7 +1,5 @@
 "use client";
 
-export const dynamic = 'force-dynamic';
-
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/layout/header";
@@ -117,7 +115,6 @@ export default function NewCategoryPage() {
       }
 
       const { error } = await supabase.from("categories").insert({
-        restaurant_id: user.id,
         name: formData.name.trim(),
         image: formData.image.trim() || null,
         order: parseInt(formData.order) || 0,
