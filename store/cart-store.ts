@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CartItem, Product, SelectedOption } from '@/lib/supabase';
+import { customerAuth } from '@/lib/customer-auth';
 
 interface CartStore {
   tableId: string | null;
@@ -132,6 +133,28 @@ export const useCartStore = create<CartStore>()(
     }),
     {
       name: 'cart-storage',
+      // Isolar carrinho por cliente
+      storage: {
+        getItem: (name) => {
+          if (typeof window === 'undefined') return null;
+          const userId = customerAuth.user?.id || 'guest';
+          const key = `${name}-${userId}`;
+          const value = localStorage.getItem(key);
+          return value ? JSON.parse(value) : null;
+        },
+        setItem: (name, value) => {
+          if (typeof window === 'undefined') return;
+          const userId = customerAuth.user?.id || 'guest';
+          const key = `${name}-${userId}`;
+          localStorage.setItem(key, JSON.stringify(value));
+        },
+        removeItem: (name) => {
+          if (typeof window === 'undefined') return;
+          const userId = customerAuth.user?.id || 'guest';
+          const key = `${name}-${userId}`;
+          localStorage.removeItem(key);
+        },
+      },
     }
   )
 );

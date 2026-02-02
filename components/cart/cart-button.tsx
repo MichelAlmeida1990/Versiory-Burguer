@@ -1,12 +1,16 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ShoppingCart } from "lucide-react";
 import { useCartStore } from "@/store/cart-store";
+import { CustomerAuthModal } from "@/components/auth/customer-auth-modal";
+import { customerAuth } from "@/lib/customer-auth";
 
 export function CartButton() {
   const [mounted, setMounted] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const router = useRouter();
   const items = useCartStore((state) => state.items);
   const itemCount = items.reduce((count, item) => count + item.quantity, 0);
 
@@ -14,18 +18,41 @@ export function CartButton() {
     setMounted(true);
   }, []);
 
+  const handleCartClick = () => {
+    if (!customerAuth.isAuthenticated()) {
+      setShowAuthModal(true);
+    } else {
+      router.push('/carrinho');
+    }
+  };
+
+  const handleAuthSuccess = () => {
+    setShowAuthModal(false);
+    // Após login, vai direto para o carrinho
+    router.push('/carrinho');
+  };
+
   return (
-    <Link
-      href="/carrinho"
-      className="relative inline-flex items-center justify-center p-2 hover:bg-gray-100 rounded-lg transition"
-    >
-      <ShoppingCart className="w-6 h-6 text-gray-700" />
-      {mounted && itemCount > 0 && (
-        <span className="absolute -top-1 -right-1 bg-red-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-          {itemCount}
-        </span>
-      )}
-    </Link>
+    <>
+      <button
+        onClick={handleCartClick}
+        className="relative inline-flex items-center justify-center p-2 hover:bg-gray-100 rounded-lg transition"
+      >
+        <ShoppingCart className="w-6 h-6 text-gray-700" />
+        {mounted && itemCount > 0 && (
+          <span className="absolute -top-1 -right-1 bg-red-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
+            {itemCount}
+          </span>
+        )}
+      </button>
+
+      {/* Customer Auth Modal */}
+      <CustomerAuthModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        onAuthSuccess={handleAuthSuccess}
+      />
+    </>
   );
 }
 

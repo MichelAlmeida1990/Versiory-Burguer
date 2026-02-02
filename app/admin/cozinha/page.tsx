@@ -13,8 +13,18 @@ interface OrderItem {
     price: number;
     observations: string | null;
     products: {
+        id: string;
         name: string;
+        description?: string;
     };
+    order_item_options?: Array<{
+        id: string;
+        option_value_id: string;
+        product_option_values: {
+            name: string;
+            price_modifier: number;
+        };
+    }>;
 }
 
 interface Order {
@@ -49,7 +59,11 @@ export default function KitchenMonitor() {
           *,
           order_items (
             *,
-            products (name)
+            products (*),
+            order_item_options (
+              *,
+              product_option_values (*)
+            )
           )
         `)
                 .in("status", ["pending", "preparing"])
@@ -164,18 +178,52 @@ export default function KitchenMonitor() {
                                 {/* Itens do Pedido */}
                                 <div className="flex-grow p-4 space-y-3">
                                     {order.order_items.map((item) => (
-                                        <div key={item.id} className="flex gap-3">
-                                            <span className="bg-white/10 px-2 py-1 rounded font-bold text-sm min-w-[30px] text-center">
-                                                {item.quantity}x
-                                            </span>
-                                            <div>
-                                                <p className="font-semibold">{item.products?.name}</p>
-                                                {item.observations && (
-                                                    <p className="text-xs text-yellow-400 italic mt-0.5">
-                                                        Obs: {item.observations}
-                                                    </p>
-                                                )}
+                                        <div key={item.id} className="bg-white/5 rounded-lg p-3 border border-white/10">
+                                            {/* Cabeçalho do item */}
+                                            <div className="flex items-start gap-3 mb-2">
+                                                <span className="bg-red-600 text-white px-2 py-1 rounded-full text-xs font-bold min-w-[30px] text-center">
+                                                    {item.quantity}x
+                                                </span>
+                                                <div className="flex-1">
+                                                    <p className="font-semibold text-white text-sm">{item.products?.name}</p>
+                                                    {item.products?.description && (
+                                                        <p className="text-gray-400 text-xs italic mt-1 leading-relaxed">
+                                                            {item.products.description}
+                                                        </p>
+                                                    )}
+                                                </div>
                                             </div>
+
+                                            {/* Adicionais/Opções */}
+                                            {item.order_item_options && item.order_item_options.length > 0 && (
+                                                <div className="bg-black/30 rounded-lg p-2 mb-2 border border-gray-600">
+                                                    <p className="text-xs font-semibold text-yellow-400 mb-1 uppercase tracking-wide">
+                                                        Adicionais:
+                                                    </p>
+                                                    <div className="space-y-1">
+                                                        {item.order_item_options.map((option) => (
+                                                            <div key={option.id} className="flex items-center gap-2 text-xs">
+                                                                <span className="text-green-400">•</span>
+                                                                <span className="text-gray-300">{option.product_option_values.name}</span>
+                                                                {option.product_option_values.price_modifier !== 0 && (
+                                                                    <span className="text-green-400 font-semibold">
+                                                                        (+R${option.product_option_values.price_modifier.toFixed(2)})
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {/* Observações */}
+                                            {item.observations && (
+                                                <div className="bg-yellow-900/30 border-l-4 border-yellow-500 px-3 py-2 rounded mt-2">
+                                                    <p className="text-xs text-yellow-300 font-medium">
+                                                        📝 Obs: {item.observations}
+                                                    </p>
+                                                </div>
+                                            )}
                                         </div>
                                     ))}
                                 </div>

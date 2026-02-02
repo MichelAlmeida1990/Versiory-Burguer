@@ -12,6 +12,7 @@ import {
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import Link from "next/link";
 import toast from "react-hot-toast";
+import { AuthGuard } from "@/components/admin/auth-guard";
 
 // Componente para evitar erro de hidratação com getTimeAgo
 function TimeAgo({ date }: { date: Date | string }) {
@@ -38,6 +39,7 @@ function AdminContent() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [isClient, setIsClient] = useState(false); // Para evitar hydration
   const [stats, setStats] = useState({
     totalOrders: 0,
     totalRevenue: 0,
@@ -57,30 +59,90 @@ function AdminContent() {
   const [loadingCategories, setLoadingCategories] = useState(true);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [productsError, setProductsError] = useState<string | null>(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null); // Flag para evitar conflitos
+
+  useEffect(() => {
+    setIsClient(true);
+  }, []);
 
   useEffect(() => {
     loadData();
-    const cleanup = subscribeToOrders();
-    return () => {
-      if (typeof cleanup === 'function') cleanup();
+    
+    // Obter restaurantId para o realtime
+    const setupRealtime = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const cleanup = subscribeToOrders(user.id);
+        return cleanup;
+      }
+      return () => {};
     };
+    
+    setupRealtime().then(cleanup => {
+      return () => {
+        if (typeof cleanup === 'function') cleanup();
+      };
+    });
+    
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const subscribeToOrders = () => {
+  const subscribeToOrders = (currentRestaurantId: string) => {
+    console.log("🔧 Admin: Configurando realtime para restaurante", currentRestaurantId);
+    
     const channel = supabase
       .channel("admin_orders_changes")
       .on(
         "postgres_changes" as any,
-        { event: "*", schema: "public", table: "orders" },
-        () => {
-          loadData();
-          // Opcional: Som de notificação se quiser avisar o Admin
+        { 
+          event: "*", 
+          schema: "public", 
+          table: "orders",
+          filter: `user_id=eq.${currentRestaurantId}` // Filtrar apenas pedidos deste restaurante
+        },
+        (payload) => {
+          console.log("🔄 Admin: Mudança detectada nos pedidos:", payload);
+          console.log("🔄 Admin: updatingOrderId atual:", updatingOrderId);
+          
+          // Se for UPDATE e não for o pedido que estamos atualizando manualmente
+          if (payload.eventType === 'UPDATE' && payload.new) {
+            // Evitar conflito se estamos atualizando manualmente
+            if (updatingOrderId === payload.new.id) {
+              console.log("⏭️ Admin: Ignorando atualização do pedido que está sendo atualizado manualmente", {
+                updatingOrderId,
+                payloadId: payload.new.id
+              });
+              return;
+            }
+            
+            console.log("✅ Admin: Aplicando atualização do realtime", {
+              oldStatus: payload.old?.status,
+              newStatus: payload.new.status,
+              orderId: payload.new.id
+            });
+            
+            setOrders((prevOrders) =>
+              prevOrders.map((order) =>
+                order.id === payload.new.id ? { ...order, ...payload.new } : order
+              )
+            );
+          } else {
+            // Para outros eventos, recarregar tudo
+            console.log("🔄 Admin: Recarregando todos os pedidos (evento não UPDATE)...");
+            loadData();
+          }
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          console.log("✅ Admin: Realtime conectado para pedidos");
+        } else if (status === 'CHANNEL_ERROR') {
+          console.error("❌ Admin: Erro no realtime");
+        }
+      });
 
     return () => {
+      console.log("🔧 Admin: Removendo canal realtime");
       supabase.removeChannel(channel);
     };
   };
@@ -96,7 +158,15 @@ function AdminContent() {
       setLoadingOrders(true);
     }
 
-    loadData();
+    // Só recarregar dados se não for a aba de pedidos (para evitar conflito com realtime)
+    if (activeTab !== "orders") {
+      loadData();
+    } else {
+      // Se for aba de pedidos, só carregar se não tiver dados
+      if (orders.length === 0) {
+        loadData();
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
@@ -116,9 +186,20 @@ function AdminContent() {
         setLoadingProducts(true);
         setProductsError(null);
         try {
-          const { data: productsData, error: productsError } = await supabase
-            .from("products")
-            .select("*")
+          // Para o demo, buscar produtos antigos (sem restaurant_id) + produtos do demo
+          // Para outros restaurantes, buscar apenas seus produtos
+          let query = supabase.from("products").select("*");
+          
+          if (restaurantId === "f5f457d9-821e-4a21-9029-e181b1bee792") {
+            // Demo: busca produtos antigos (NULL) e produtos do demo
+            query = query.or("restaurant_id.is.null,restaurant_id.eq." + restaurantId);
+          } else {
+            // Outros restaurantes: busca apenas seus produtos
+            query = query.eq("restaurant_id", restaurantId);
+          }
+          
+          const { data: productsData, error: productsError } = await query
+            .select("id, name, description, price, image, category_id, available, has_options, created_at, updated_at")
             .order("name");
 
           if (productsError) {
@@ -141,6 +222,7 @@ function AdminContent() {
       if (activeTab === "categories" || activeTab === "dashboard") {
         setLoadingCategories(true);
         try {
+          // Categorias são globais, não filtrar por restaurante
           const { data: categoriesData, error: categoriesError } = await supabase
             .from("categories")
             .select("*")
@@ -181,6 +263,7 @@ function AdminContent() {
               products (*)
             )
           `)
+          .eq("user_id", restaurantIdString)
           .order("created_at", { ascending: false })
           .limit(500);
 
@@ -331,36 +414,31 @@ function AdminContent() {
           }
         }
 
-        // Deletar o produto
-        console.log("Deletando produto do banco de dados...");
-        const { error: deleteError, data: deletedData } = await supabase
-          .from("products")
-          .delete()
-          .eq("id", id)
-          .select();
+        // Deletar o produto via API server-side
+        console.log("Deletando produto do banco de dados (API)...");
 
-        if (deleteError) {
-          console.error("Erro ao deletar produto:", deleteError);
-          console.error("Detalhes:", deleteError.message, deleteError.details, deleteError.hint);
-          console.error("Código do erro:", deleteError.code);
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        if (!token) {
+          toast.error("Você precisa estar logado para excluir produtos");
+          return;
+        }
 
-          // Verificar se é erro de política RLS
-          if (deleteError.message?.includes('policy') || deleteError.message?.includes('RLS') || deleteError.code === '42501') {
-            toast.error("Erro de permissão. Execute a política RLS de DELETE no Supabase (arquivo: supabase/POLITICAS_PRODUTOS_DELETE.sql)");
-          } else {
-            toast.error("Erro ao deletar: " + deleteError.message);
+        const res = await fetch(`/api/admin/products/${id}`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${token}`
           }
+        });
+
+        const json = await res.json();
+        if (!res.ok) {
+          console.error('Erro ao deletar produto (server):', json);
+          toast.error(json?.error || 'Erro ao deletar produto');
           return;
         }
 
-        if (!deletedData || deletedData.length === 0) {
-          console.warn("Produto não foi deletado (nenhum registro retornado)");
-          toast.error("Produto não foi deletado. Verifique as políticas RLS.");
-          return;
-        }
-
-        console.log("Produto deletado com sucesso:", deletedData);
-        // Remover do estado local
+        console.log('Produto deletado com sucesso (api):', json);
         setProducts((prevProducts) => prevProducts.filter((p) => p.id !== id));
         toast.success("Produto excluído permanentemente!");
       }
@@ -373,11 +451,28 @@ function AdminContent() {
 
   const toggleProductAvailability = async (product: Product) => {
     try {
-      const { error } = await supabase
-        .from("products")
-        .update({ available: !product.available })
-        .eq("id", product.id);
-      if (error) throw error;
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
+        toast.error("Você precisa estar logado para atualizar produtos");
+        return;
+      }
+
+      const res = await fetch(`/api/admin/products/${product.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ available: !product.available })
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        console.error('Erro ao atualizar produto (server):', json);
+        throw new Error(json?.error || 'Erro ao atualizar produto');
+      }
+
       toast.success(`Produto ${!product.available ? "ativado" : "desativado"}!`);
       loadData();
     } catch (error) {
@@ -389,66 +484,30 @@ function AdminContent() {
     if (!confirm("Tem certeza que deseja excluir esta categoria? Produtos associados terão sua categoria removida.")) return;
 
     try {
-      console.log("Iniciando exclusão da categoria:", id);
+      console.log("Iniciando exclusão da categoria (API):", id);
 
-      // Verificar se há produtos com esta categoria
-      const { data: products, error: productsError } = await supabase
-        .from("products")
-        .select("id")
-        .eq("category_id", id)
-        .limit(1);
-
-      if (productsError) {
-        console.error("Erro ao verificar produtos:", productsError);
-        toast.error("Erro ao verificar produtos: " + productsError.message);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
+        toast.error("Você precisa estar logado para excluir categorias");
         return;
       }
 
-      if (products && products.length > 0) {
-        // Se houver produtos, remover a categoria deles primeiro (será SET NULL automaticamente)
-        const { error: updateError } = await supabase
-          .from("products")
-          .update({ category_id: null })
-          .eq("category_id", id);
-
-        if (updateError) {
-          console.error("Erro ao remover categoria dos produtos:", updateError);
-          toast.error("Erro ao remover categoria dos produtos: " + updateError.message);
-          return;
+      const res = await fetch(`/api/admin/categories/${id}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
         }
+      });
 
-        console.log("Categoria removida dos produtos associados");
-      }
-
-      // Deletar a categoria
-      console.log("Deletando categoria do banco de dados...");
-      const { error: deleteError, data: deletedData } = await supabase
-        .from("categories")
-        .delete()
-        .eq("id", id)
-        .select();
-
-      if (deleteError) {
-        console.error("Erro ao deletar categoria:", deleteError);
-        console.error("Detalhes:", deleteError.message, deleteError.details, deleteError.hint);
-        console.error("Código do erro:", deleteError.code);
-
-        // Verificar se é erro de política RLS
-        if (deleteError.message?.includes('policy') || deleteError.message?.includes('RLS') || deleteError.code === '42501') {
-          toast.error("Erro de permissão. Execute a política RLS de DELETE no Supabase (arquivo: supabase/POLITICAS_CATEGORIAS_DELETE.sql)");
-        } else {
-          toast.error("Erro ao deletar: " + deleteError.message);
-        }
+      const json = await res.json();
+      if (!res.ok) {
+        console.error('Erro ao deletar categoria (server):', json);
+        toast.error(json?.error || 'Erro ao deletar categoria');
         return;
       }
 
-      if (!deletedData || deletedData.length === 0) {
-        console.warn("Categoria não foi deletada (nenhum registro retornado)");
-        toast.error("Categoria não foi deletada. Verifique as políticas RLS.");
-        return;
-      }
-
-      console.log("Categoria deletada com sucesso:", deletedData);
+      console.log('Categoria deletada com sucesso (api):', json);
       // Remover do estado local
       setCategories((prevCategories) => prevCategories.filter((c) => c.id !== id));
       toast.success("Categoria excluída com sucesso!");
@@ -535,7 +594,19 @@ function AdminContent() {
   };
 
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
+    console.log("🔥🔥🔥 FUNÇÃO CHAMADA! 🔥🔥🔥", { orderId, newStatus });
+    
     try {
+      console.log("🔄 Admin: Iniciando atualização", { orderId, newStatus });
+      setUpdatingOrderId(orderId); // Marcar que está atualizando
+      
+      // Atualizar estado local imediatamente para feedback visual
+      setOrders((prevOrders) =>
+        prevOrders.map((order) =>
+          order.id === orderId ? { ...order, status: newStatus, updated_at: new Date().toISOString() } : order
+        )
+      );
+
       const response = await fetch(`/api/orders/${orderId}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -543,15 +614,47 @@ function AdminContent() {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Erro ao atualizar status");
+        // Reverter em caso de erro
+        setOrders((prevOrders) =>
+          prevOrders.map((order) =>
+            order.id === orderId ? { ...order, status: order.status } : order
+          )
+        );
+        
+        // Tentar obter erro como JSON, fallback para texto
+        let errorMessage = "Erro ao atualizar status";
+        try {
+          const errorData = await response.json();
+          errorMessage = errorData.error || errorMessage;
+        } catch (jsonError) {
+          // Se não for JSON, tentar obter como texto
+          try {
+            const errorText = await response.text();
+            console.error("❌ Admin: Resposta de erro (texto):", errorText);
+            errorMessage = `Erro ${response.status}: ${response.statusText}`;
+          } catch (textError) {
+            errorMessage = `Erro ${response.status}: ${response.statusText}`;
+          }
+        }
+        
+        throw new Error(errorMessage);
       }
 
+      const result = await response.json();
+      console.log("✅ Admin: API respondeu sucesso", result);
       toast.success("Status atualizado!");
-      loadData();
+      
+      // NÃO limpar o flag imediatamente - manter por mais tempo para evitar conflito
+      setTimeout(() => {
+        setUpdatingOrderId(null);
+        console.log("🧹 Admin: Flag de atualização limpo");
+      }, 3000); // Aumentado para 3 segundos
+      
     } catch (error: any) {
-      console.error("Erro ao atualizar status:", error);
+      console.error("❌ Admin: Erro ao atualizar status:", error);
       toast.error(error.message || "Erro ao atualizar status");
+      setUpdatingOrderId(null); // Limpar flag em caso de erro
+      loadData(); // Recarregar em caso de erro
     }
   };
 
@@ -890,7 +993,7 @@ function AdminContent() {
             <div className="bg-gray-900 rounded-lg p-3 md:p-4 lg:p-6">
               <h3 className="text-base md:text-lg lg:text-xl font-bold mb-3 md:mb-4 lg:mb-6">Status dos Pedidos</h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3 md:gap-4">
-                {[
+                {isClient && [
                   { status: 'pending', label: 'Aguardando', color: 'bg-yellow-500', count: orders.filter(o => o.status === 'pending').length },
                   { status: 'confirmed', label: 'Confirmado', color: 'bg-blue-500', count: orders.filter(o => o.status === 'confirmed').length },
                   { status: 'preparing', label: 'Preparando', color: 'bg-orange-500', count: orders.filter(o => o.status === 'preparing').length },
@@ -1339,16 +1442,32 @@ function OrderCard({ order, nextStatus, nextLabel, onUpdate, onDelete }: any) {
 
 export default function AdminPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-black text-white">
-        <Header />
-        <div className="container mx-auto px-4 py-8">
-          <div className="text-center">Carregando...</div>
+    <AuthGuard>
+      <Suspense fallback={
+        <div className="min-h-screen bg-black text-white">
+          <Header />
+          <div className="container mx-auto px-4 py-8">
+            <div className="text-center">Carregando...</div>
+          </div>
         </div>
+      }>
+        <AdminContent />
+      </Suspense>
+      
+      {/* Acesso Restrito Admin - Final da Página */}
+      <div className="fixed bottom-4 right-4 z-50">
+        <button
+          onClick={() => window.open('/admin', '_blank')}
+          className="bg-gray-800 hover:bg-gray-700 text-white px-3 py-2 rounded-lg text-xs font-medium transition flex items-center gap-2 shadow-lg"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          Admin
+        </button>
       </div>
-    }>
-      <AdminContent />
-    </Suspense>
+    </AuthGuard>
   );
 }
 

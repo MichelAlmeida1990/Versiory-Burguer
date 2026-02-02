@@ -175,12 +175,19 @@ CREATE POLICY "Products are viewable by everyone" ON products
   FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Anyone can create products" ON products;
-CREATE POLICY "Anyone can create products" ON products
-  FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "No direct client insert for products" ON products;
+CREATE POLICY "No direct client insert for products" ON products
+  FOR INSERT TO authenticated WITH CHECK (false);
 
 DROP POLICY IF EXISTS "Anyone can update products" ON products;
-CREATE POLICY "Anyone can update products" ON products
-  FOR UPDATE USING (true);
+DROP POLICY IF EXISTS "No direct client update for products" ON products;
+CREATE POLICY "No direct client update for products" ON products
+  FOR UPDATE TO authenticated USING (false);
+
+-- Ensure delete policy is idempotent too
+DROP POLICY IF EXISTS "No direct client delete for products" ON products;
+CREATE POLICY "No direct client delete for products" ON products
+  FOR DELETE TO authenticated USING (false);
 
 DROP POLICY IF EXISTS "Anyone can create orders" ON orders;
 CREATE POLICY "Anyone can create orders" ON orders

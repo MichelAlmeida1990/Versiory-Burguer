@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { formatDate } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
-import { Clock, CheckCircle } from "lucide-react";
+import { Clock, CheckCircle, Package } from "lucide-react";
 import toast from "react-hot-toast";
+import { MenuNavegacao } from "@/components/navigation/menu-navegacao";
 
 interface Order {
   id: string;
@@ -16,8 +17,18 @@ interface Order {
     quantity: number;
     observations?: string;
     products: {
+      id: string;
       name: string;
+      description?: string;
     };
+    order_item_options?: Array<{
+      id: string;
+      option_value_id: string;
+      product_option_values: {
+        name: string;
+        price_modifier: number;
+      };
+    }>;
   }>;
 }
 
@@ -41,10 +52,14 @@ export default function CozinhaPage() {
           *,
           order_items (
             *,
-            products (*)
+            products (*),
+            order_item_options (
+              *,
+              product_option_values (*)
+            )
           )
         `)
-        .in("status", ["confirmed", "preparing"])
+        .in("status", ["confirmed", "preparing", "ready"])
         .order("created_at", { ascending: true });
 
       if (error) throw error;
@@ -89,8 +104,9 @@ export default function CozinhaPage() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white p-3 md:p-4">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-screen bg-black text-white">
+      <MenuNavegacao />
+      <div className="max-w-7xl mx-auto p-3 md:p-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 md:mb-8">
           <h1 className="text-2xl md:text-4xl font-bold">Cozinha - Pedidos</h1>
           <label className="flex items-center gap-2 cursor-pointer text-sm md:text-base">
@@ -111,6 +127,10 @@ export default function CozinhaPage() {
               className={`bg-gray-900 rounded-lg p-4 md:p-6 border-2 ${
                 order.status === "confirmed"
                   ? "border-yellow-500 animate-pulse"
+                  : order.status === "preparing"
+                  ? "border-orange-500"
+                  : order.status === "ready"
+                  ? "border-green-500"
                   : "border-gray-700"
               }`}
             >
@@ -127,18 +147,65 @@ export default function CozinhaPage() {
                 {order.status === "confirmed" && (
                   <Clock className="w-6 h-6 md:w-8 md:h-8 text-yellow-500 animate-spin flex-shrink-0 ml-2" />
                 )}
+                {order.status === "preparing" && (
+                  <Package className="w-6 h-6 md:w-8 md:h-8 text-orange-500 flex-shrink-0 ml-2" />
+                )}
+                {order.status === "ready" && (
+                  <CheckCircle className="w-6 h-6 md:w-8 md:h-8 text-green-500 flex-shrink-0 ml-2" />
+                )}
               </div>
 
-              <div className="space-y-2 mb-4 md:mb-6">
+              <div className="space-y-3 mb-4 md:mb-6">
                 {order.order_items.map((item) => (
-                  <div key={item.id} className="bg-gray-800 rounded p-2 md:p-3">
-                    <p className="font-bold text-sm md:text-base">
-                      {item.quantity}x {item.products.name}
-                    </p>
+                  <div key={item.id} className="bg-gray-800 rounded-lg p-3 md:p-4 border border-gray-700">
+                    {/* Cabeçalho do item */}
+                    <div className="flex items-start justify-between mb-2">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="bg-red-600 text-white px-2 py-1 rounded-full text-xs font-bold">
+                            {item.quantity}x
+                          </span>
+                          <h3 className="font-bold text-base md:text-lg text-white">
+                            {item.products.name}
+                          </h3>
+                        </div>
+                        {item.products.description && (
+                          <p className="text-gray-400 text-xs md:text-sm italic mb-2 leading-relaxed">
+                            {item.products.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Adicionais/Opções */}
+                    {item.order_item_options && item.order_item_options.length > 0 && (
+                      <div className="bg-gray-700/50 rounded-lg p-2 mb-2">
+                        <p className="text-xs font-semibold text-yellow-400 mb-1 uppercase tracking-wide">
+                          Adicionais:
+                        </p>
+                        <div className="space-y-1">
+                          {item.order_item_options.map((option) => (
+                            <div key={option.id} className="flex items-center gap-2 text-xs md:text-sm">
+                              <span className="text-green-400">•</span>
+                              <span className="text-gray-300">{option.product_option_values.name}</span>
+                              {option.product_option_values.price_modifier !== 0 && (
+                                <span className="text-green-400 font-semibold">
+                                  (+R${option.product_option_values.price_modifier.toFixed(2)})
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Observações */}
                     {item.observations && (
-                      <p className="text-xs md:text-sm text-yellow-400 italic mt-1">
-                        Obs: {item.observations}
-                      </p>
+                      <div className="bg-yellow-900/30 border-l-4 border-yellow-500 px-3 py-2 rounded">
+                        <p className="text-xs md:text-sm text-yellow-300 font-medium">
+                          📝 Obs: {item.observations}
+                        </p>
+                      </div>
                     )}
                   </div>
                 ))}
@@ -156,11 +223,15 @@ export default function CozinhaPage() {
                 {order.status === "preparing" && (
                   <button
                     onClick={() => updateStatus(order.id, "ready")}
-                    className="flex-1 bg-green-600 hover:bg-green-700 px-3 md:px-4 py-2 rounded-lg font-bold transition flex items-center justify-center gap-2 text-sm md:text-base"
+                    className="flex-1 bg-orange-600 hover:bg-orange-700 px-3 md:px-4 py-2 rounded-lg font-bold transition text-sm md:text-base"
                   >
-                    <CheckCircle className="w-4 h-4 md:w-5 md:h-5" />
-                    Pronto
+                    Marcar como Pronto
                   </button>
+                )}
+                {order.status === "ready" && (
+                  <div className="flex-1 bg-green-600 px-3 md:px-4 py-2 rounded-lg font-bold text-sm md:text-base text-center">
+                    Aguardando Retirada
+                  </div>
                 )}
               </div>
             </div>

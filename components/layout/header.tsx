@@ -1,13 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ShoppingCart, Menu, X } from "lucide-react";
+import { ShoppingCart, Menu, X, User } from "lucide-react";
 import { CartButton } from "@/components/cart/cart-button";
+import { customerAuth } from "@/lib/customer-auth";
 
 export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+
+  useEffect(() => {
+    setIsLoggedIn(customerAuth.isAuthenticated());
+  }, []);
 
   return (
     <header className="sticky top-0 z-50 w-full bg-white shadow-md">
@@ -52,12 +58,15 @@ export function Header() {
           >
             Meus Pedidos
           </Link>
-          <Link
-            href="/admin"
-            className="text-gray-700 hover:text-red-600 font-medium transition"
-          >
-            Admin
-          </Link>
+          {isLoggedIn && (
+            <Link
+              href="/perfil"
+              className="text-gray-700 hover:text-red-600 font-medium transition flex items-center gap-1"
+            >
+              <User className="w-4 h-4" />
+              Meu Perfil
+            </Link>
+          )}
         </nav>
 
         {/* Right Side - Cart and Button */}
@@ -118,13 +127,16 @@ export function Header() {
             >
               Meus Pedidos
             </Link>
-            <Link
-              href="/admin"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block text-gray-700 hover:text-red-600 font-medium transition py-2"
-            >
-              Admin
-            </Link>
+            {isLoggedIn && (
+              <Link
+                href="/perfil"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-gray-700 hover:text-red-600 font-medium transition py-2 flex items-center gap-2"
+              >
+                <User className="w-4 h-4" />
+                Meu Perfil
+              </Link>
+            )}
           </div>
         </nav>
       )}

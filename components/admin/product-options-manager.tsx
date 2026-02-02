@@ -155,19 +155,25 @@ export function ProductOptionsManager({ productId, onOptionsChange }: ProductOpt
 
   const deleteOptionFromDB = async (optionId: string) => {
     try {
-      // Deletar valores primeiro (cascade)
-      await supabase
-        .from("product_option_values")
-        .delete()
-        .eq("option_id", optionId);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
+        toast.error("Você precisa estar logado para deletar opções");
+        return;
+      }
 
-      // Deletar opção
-      const { error } = await supabase
-        .from("product_options")
-        .delete()
-        .eq("id", optionId);
+      const res = await fetch(`/api/admin/product-options/${optionId}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
 
-      if (error) throw error;
+      const json = await res.json();
+      if (!res.ok) {
+        console.error('Erro ao deletar opção (server):', json);
+        toast.error(json?.error || 'Erro ao deletar opção');
+      }
     } catch (error: any) {
       console.error("Erro ao deletar opção:", error);
       toast.error("Erro ao deletar opção");
@@ -207,15 +213,26 @@ export function ProductOptionsManager({ productId, onOptionsChange }: ProductOpt
     
     setOptions(newOptions);
     
-    // Se tiver ID, deletar do banco
+    // Se tiver ID, deletar do banco via API
     if (value.id) {
       try {
-        const { error } = await supabase
-          .from("product_option_values")
-          .delete()
-          .eq("id", value.id);
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        if (!token) {
+          toast.error("Você precisa estar logado para deletar valores");
+          return;
+        }
 
-        if (error) throw error;
+        const res = await fetch(`/api/admin/product-option-values/${value.id}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+
+        const json = await res.json();
+        if (!res.ok) {
+          console.error('Erro ao deletar valor (server):', json);
+          toast.error(json?.error || 'Erro ao deletar valor da opção');
+        }
       } catch (error: any) {
         console.error("Erro ao deletar valor:", error);
         toast.error("Erro ao deletar valor da opção");
@@ -249,129 +266,52 @@ export function ProductOptionsManager({ productId, onOptionsChange }: ProductOpt
       return;
     }
 
-    setSaving(true);
-    try {
-      for (let i = 0; i < options.length; i++) {
-        const option = options[i];
-        
-        // Validar opção
-        if (!option.name.trim()) {
-          toast.error(`Opção ${i + 1}: Nome é obrigatório`);
-          setSaving(false);
+    // Validações locais antes de enviar
+    for (let i = 0; i < options.length; i++) {
+      const option = options[i];
+      if (!option.name.trim()) {
+        toast.error(`Opção ${i + 1}: Nome é obrigatório`);
+        return;
+      }
+      if (!option.values || option.values.length === 0) {
+        toast.error(`Opção "${option.name}": Adicione pelo menos um valor`);
+        return;
+      }
+      for (let j = 0; j < option.values.length; j++) {
+        if (!option.values[j].name.trim()) {
+          toast.error(`Opção "${option.name}", Valor ${j + 1}: Nome é obrigatório`);
           return;
-        }
-
-        if (option.values.length === 0) {
-          toast.error(`Opção "${option.name}": Adicione pelo menos um valor`);
-          setSaving(false);
-          return;
-        }
-
-        // Validar valores
-        for (let j = 0; j < option.values.length; j++) {
-          const value = option.values[j];
-          if (!value.name.trim()) {
-            toast.error(`Opção "${option.name}", Valor ${j + 1}: Nome é obrigatório`);
-            setSaving(false);
-            return;
-          }
-        }
-
-        let optionId: string;
-
-        if (option.id) {
-          // Atualizar opção existente
-          const { data, error } = await supabase
-            .from("product_options")
-            .update({
-              name: option.name.trim(),
-              type: option.type,
-              required: option.required,
-              display_order: i,
-            })
-            .eq("id", option.id)
-            .select()
-            .single();
-
-          if (error) throw error;
-          optionId = option.id;
-        } else {
-          // Criar nova opção
-          const { data, error } = await supabase
-            .from("product_options")
-            .insert({
-              product_id: productId,
-              name: option.name.trim(),
-              type: option.type,
-              required: option.required,
-              display_order: i,
-            })
-            .select()
-            .single();
-
-          if (error) throw error;
-          optionId = data.id;
-        }
-
-        // Gerenciar valores
-        const existingValueIds = option.values.filter((v: OptionValueForm) => v.id).map((v: OptionValueForm) => v.id!);
-        
-        // Deletar valores removidos
-        if (option.id) {
-          const { data: allValues } = await supabase
-            .from("product_option_values")
-            .select("id")
-            .eq("option_id", optionId);
-
-          if (allValues) {
-            const toDelete = allValues
-              .filter((v: { id: string }) => !existingValueIds.includes(v.id))
-              .map((v: { id: string }) => v.id);
-
-            if (toDelete.length > 0) {
-              await supabase
-                .from("product_option_values")
-                .delete()
-                .in("id", toDelete);
-            }
-          }
-        }
-
-        // Salvar/atualizar valores
-        for (let j = 0; j < option.values.length; j++) {
-          const value = option.values[j];
-
-          if (value.id) {
-            // Atualizar valor existente
-            await supabase
-              .from("product_option_values")
-              .update({
-                name: value.name.trim(),
-                price_modifier: value.price_modifier,
-                display_order: j,
-                available: value.available,
-              })
-              .eq("id", value.id);
-          } else {
-            // Criar novo valor
-            await supabase
-              .from("product_option_values")
-              .insert({
-                option_id: optionId,
-                name: value.name.trim(),
-                price_modifier: value.price_modifier,
-                display_order: j,
-                available: value.available,
-              });
-          }
         }
       }
+    }
 
-      // Remover opções deletadas (já foram removidas da lista)
-      // Isso é feito automaticamente quando deletamos acima
+    setSaving(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
+        toast.error("Você precisa estar logado para salvar opções");
+        setSaving(false);
+        return;
+      }
+
+      const res = await fetch(`/api/admin/products/${productId}/options`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ options })
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        console.error('Erro ao salvar opções (server):', json);
+        throw new Error(json?.error || 'Erro ao salvar opções');
+      }
 
       toast.success("Opções salvas com sucesso!");
-      await loadOptionsMemo(); // Recarregar para obter IDs atualizados
+      await loadOptionsMemo();
     } catch (error: any) {
       console.error("Erro ao salvar opções:", error);
       toast.error(error.message || "Erro ao salvar opções");

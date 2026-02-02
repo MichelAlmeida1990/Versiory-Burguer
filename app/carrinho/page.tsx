@@ -10,6 +10,8 @@ import { Plus, Minus, Trash2, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { CustomerAuthModal } from "@/components/auth/customer-auth-modal";
+import { customerAuth } from "@/lib/customer-auth";
 
 export default function CarrinhoPage() {
   const router = useRouter();
@@ -19,6 +21,24 @@ export default function CarrinhoPage() {
   const [coupon, setCoupon] = useState("");
   const [discount, setDiscount] = useState(0);
   const [optionNames, setOptionNames] = useState<Record<string, string>>({});
+  const [user, setUser] = useState<any>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+
+  // Verificar se usuário está logado
+  useEffect(() => {
+    const checkUser = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      setUser(user);
+    };
+    
+    checkUser();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
 
   const loadOptionNames = useCallback(async () => {
     const allOptionValueIds = new Set<string>();
@@ -56,12 +76,28 @@ export default function CarrinhoPage() {
   const total = subtotal + deliveryFee - discount;
 
   const handleCheckout = () => {
+    // Verificar se tem itens no carrinho
     if (items.length === 0) {
       toast.error("Seu carrinho está vazio!");
       return;
     }
+    
+    // Verificar se usuário está logado
+    if (!customerAuth.isAuthenticated()) {
+      setShowAuthModal(true);
+      return;
+    }
+    
     // Redirecionar para checkout
     window.location.href = "/checkout";
+  };
+
+  const handleAuthSuccess = () => {
+    toast.success("Login realizado com sucesso!");
+    // Após login, pode prosseguir para checkout
+    setTimeout(() => {
+      window.location.href = "/checkout";
+    }, 1000);
   };
 
   const applyCoupon = () => {
@@ -96,8 +132,9 @@ export default function CarrinhoPage() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white overflow-x-hidden w-full">
-      <Header />
+    <>
+      <div className="min-h-screen bg-black text-white overflow-x-hidden w-full">
+        <Header />
       <div className="w-full max-w-full overflow-x-hidden">
         <div className="container mx-auto px-3 sm:px-4 py-6 sm:py-8 max-w-full">
           <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 sm:mb-6 md:mb-8">Carrinho</h1>
@@ -145,6 +182,9 @@ export default function CarrinhoPage() {
                         </div>
                         <div className="flex-1 min-w-0 overflow-hidden w-full">
                           <h3 className="text-sm sm:text-base font-bold break-words leading-tight mb-1">{item.product.name}</h3>
+                          {item.product.description && (
+                            <p className="text-gray-400 text-xs mb-2 line-clamp-2 leading-relaxed">{item.product.description}</p>
+                          )}
                           <p className="text-base sm:text-lg font-bold text-primary-yellow break-all mb-1">
                             {formatCurrency(((item as any).calculatedPrice || item.product.price) * item.quantity)}
                           </p>
@@ -235,6 +275,9 @@ export default function CarrinhoPage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <h3 className="text-lg sm:text-xl font-bold mb-1 break-words">{item.product.name}</h3>
+                        {item.product.description && (
+                          <p className="text-gray-400 text-xs sm:text-sm mb-2 line-clamp-2 leading-relaxed">{item.product.description}</p>
+                        )}
                         <p className="text-gray-400 text-xs sm:text-sm mb-2">
                           {formatCurrency((item as any).calculatedPrice || item.product.price)} cada
                         </p>
@@ -360,14 +403,39 @@ export default function CarrinhoPage() {
                   onClick={handleCheckout}
                   className="w-full bg-red-600 hover:bg-red-700 text-white py-3 sm:py-4 rounded-lg text-base sm:text-lg font-bold transition"
                 >
-                  Finalizar Pedido
+                  {user ? "Finalizar Pedido" : "Fazer Login para Continuar"}
                 </button>
+                
+                {user && (
+                  <div className="mt-3 text-center">
+                    <p className="text-sm text-gray-400">
+                      Logado como: {user.email}
+                    </p>
+                    <button
+                      onClick={async () => {
+                        await supabase.auth.signOut();
+                        setUser(null);
+                        toast.success("Logout realizado!");
+                      }}
+                      className="text-xs text-gray-500 hover:text-gray-300 underline"
+                    >
+                      Sair
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
+
+      {/* Customer Auth Modal */}
+      <CustomerAuthModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        onAuthSuccess={handleAuthSuccess}
+      />
+      </div>
+    </>
   );
 }
-

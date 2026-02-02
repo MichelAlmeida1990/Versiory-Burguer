@@ -21,6 +21,63 @@ export default function PedidosPage() {
 
   useEffect(() => {
     loadOrders();
+    
+    // Configurar realtime para atualizações de status
+    const setupRealtime = () => {
+      // Obter email do localStorage para o filtro
+      const lastOrderEmail = localStorage.getItem('lastOrderEmail');
+      console.log("🔧 Cliente: Configurando realtime", { lastOrderEmail });
+      
+      const channel = supabase
+        .channel("customer_orders_changes")
+        .on(
+          "postgres_changes" as any,
+          { 
+            event: "UPDATE", 
+            schema: "public", 
+            table: "orders"
+          },
+          (payload) => {
+            console.log("🔄 Cliente: Mudança detectada:", payload);
+            
+            // Verificar se é um pedido deste cliente
+            if (payload.new && lastOrderEmail) {
+              console.log("🔍 Cliente: Verificando se é pedido do cliente", {
+                payloadEmail: payload.new.customer_email,
+                lastOrderEmail
+              });
+              
+              if (payload.new.customer_email === lastOrderEmail) {
+                console.log("✅ Cliente: É pedido do cliente, recarregando...");
+                loadOrders();
+              } else {
+                console.log("⏭️ Cliente: Não é pedido do cliente, ignorando");
+              }
+            } else {
+              console.log("🔄 Cliente: Recarregando todos os pedidos (fallback)");
+              loadOrders();
+            }
+          }
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            console.log("✅ Cliente: Realtime conectado");
+          } else if (status === 'CHANNEL_ERROR') {
+            console.error("❌ Cliente: Erro no realtime");
+          }
+        });
+
+      return () => {
+        console.log("🔧 Cliente: Removendo canal realtime");
+        supabase.removeChannel(channel);
+      };
+    };
+    
+    const cleanup = setupRealtime();
+    
+    return () => {
+      if (typeof cleanup === 'function') cleanup();
+    };
   }, []);
 
   const loadOrders = async () => {

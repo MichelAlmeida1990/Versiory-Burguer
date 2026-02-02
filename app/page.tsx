@@ -50,7 +50,7 @@ export default function Home() {
       // Carregar produtos (simples, sem filtro de restaurante)
       const { data: productsData, error: productsError } = await supabase
         .from("products")
-        .select("id, name, description, price, image, category_id, available, created_at, updated_at")
+        .select("id, name, description, price, image, category_id, available, has_options, created_at, updated_at")
         .eq("available", true) // Apenas produtos ativos
         .order("name");
 

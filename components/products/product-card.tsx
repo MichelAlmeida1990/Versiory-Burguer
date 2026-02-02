@@ -4,28 +4,59 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import Image from "next/image";
 import { Plus } from "lucide-react";
-import { Product, SelectedOption } from "@/lib/supabase";
 import { formatCurrency } from "@/lib/utils";
+import { useCartStore } from "@/store/cart-store";
+import { Product, ProductOption, ProductOptionValue, SelectedOption } from "@/lib/supabase";
 import { ProductOptionsModal } from "./product-options-modal";
+import toast from "react-hot-toast";
 
-interface ProductCardProps {
-  product: Product;
-  onAddToCart: (product: Product, selectedOptions?: SelectedOption[], totalPrice?: number) => void;
+interface ProductWithOptions extends Product {
+  options?: ProductOption[];
+  has_options?: boolean;
 }
 
-export function ProductCard({ product, onAddToCart }: ProductCardProps) {
-  const [isModalOpen, setIsModalOpen] = useState(false);
+interface ProductCardProps {
+  product: ProductWithOptions;
+}
 
-  const handleAddClick = (e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
+export function ProductCard({ product }: ProductCardProps) {
+  const [showOptionsModal, setShowOptionsModal] = useState(false);
+  const [imageError, setImageError] = useState(false);
+  const { addItem } = useCartStore();
+
+  const handleAddClick = () => {
+    console.log("🔘 Clicou no botão adicionar:", product.name);
+    console.log("🔍 Tem opções?", product.has_options, product.options?.length);
+    
+    if (product.has_options || (product.options && product.options.length > 0)) {
+      console.log("📋 Abrindo modal de opções");
+      setShowOptionsModal(true);
+    } else {
+      console.log("🛒 Adicionando diretamente ao carrinho");
+      try {
+        addItem(product as Product, 1, "");
+        toast.success(`${product.name} adicionado ao carrinho!`);
+        console.log("✅ Sucesso ao adicionar ao carrinho");
+      } catch (error) {
+        console.error("❌ Erro ao adicionar ao carrinho:", error);
+        toast.error("Erro ao adicionar ao carrinho");
+      }
     }
-    setIsModalOpen(true);
   };
 
   const handleConfirmOptions = (selectedOptions: SelectedOption[], totalPrice: number) => {
-    onAddToCart(product, selectedOptions, totalPrice);
+    try {
+      addItem(product as Product, 1, "", selectedOptions, totalPrice);
+      toast.success(`${product.name} adicionado ao carrinho com opções!`);
+      setShowOptionsModal(false);
+    } catch (error) {
+      console.error("Erro ao adicionar ao carrinho com opções:", error);
+      toast.error("Erro ao adicionar ao carrinho");
+    }
+  };
+
+  const handleImageError = () => {
+    setImageError(true);
   };
   return (
     <motion.div
@@ -40,30 +71,19 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
       <div className="md:hidden flex gap-3 p-3">
         {/* Imagem quadrada/arredondada */}
         <div className="relative w-28 h-28 rounded-lg overflow-hidden flex-shrink-0 bg-gray-100">
-          {product.image ? (
+          {product.image && !imageError ? (
             <Image
               src={product.image}
               alt={product.name}
               fill
               sizes="112px"
               className="object-cover"
-              unoptimized={true} // Forçar unoptimized para evitar problemas com Supabase e upstream errors
-              onError={(e) => {
-                const target = e.target as HTMLImageElement;
-                target.src = '/images/placeholder.png'; // Fallback opcional se existir
-                target.style.display = 'none';
-                const parent = target.parentElement;
-                if (parent && !parent.querySelector('.image-fallback')) {
-                  const fallback = document.createElement('div');
-                  fallback.className = 'image-fallback w-full h-full flex items-center justify-center bg-gray-200 text-gray-500 text-[10px] font-bold uppercase text-center p-2';
-                  fallback.textContent = 'Imagem Indisponível';
-                  parent.appendChild(fallback);
-                }
-              }}
+              unoptimized={true}
+              onError={handleImageError}
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-gray-400 text-xs">
-              Sem imagem
+            <div className="w-full h-full flex items-center justify-center bg-gray-200 text-gray-500 text-[10px] font-bold uppercase text-center p-2">
+              Imagem Indisponível
             </div>
           )}
           {/* Botão de adicionar no canto da imagem (amarelo) */}
@@ -103,7 +123,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
       <div className="hidden md:flex flex-col h-full">
         {/* Imagem */}
         <div className="relative w-full h-48 bg-gray-100">
-          {product.image ? (
+          {product.image && !imageError ? (
             <Image
               src={product.image}
               alt={product.name}
@@ -111,21 +131,11 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
               className="object-cover"
               unoptimized={true}
-              onError={(e) => {
-                const target = e.target as HTMLImageElement;
-                target.style.display = 'none';
-                const parent = target.parentElement;
-                if (parent && !parent.querySelector('.image-fallback')) {
-                  const fallback = document.createElement('div');
-                  fallback.className = 'image-fallback w-full h-full flex items-center justify-center bg-gray-200 text-gray-500 font-bold uppercase text-center p-4';
-                  fallback.textContent = 'Imagem Indisponível';
-                  parent.appendChild(fallback);
-                }
-              }}
+              onError={handleImageError}
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-gray-400">
-              Sem imagem
+            <div className="w-full h-full flex items-center justify-center bg-gray-200 text-gray-500 font-bold uppercase text-center p-4">
+              Imagem Indisponível
             </div>
           )}
           {/* Badge de preço */}
@@ -164,11 +174,11 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
       </div>
 
       {/* Modal de Opções - renderizado via portal */}
-      {isModalOpen && (
+      {showOptionsModal && (
         <ProductOptionsModal
           product={product}
-          isOpen={isModalOpen}
-          onClose={() => setIsModalOpen(false)}
+          isOpen={showOptionsModal}
+          onClose={() => setShowOptionsModal(false)}
           onConfirm={handleConfirmOptions}
         />
       )}

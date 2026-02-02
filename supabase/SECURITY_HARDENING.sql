@@ -52,17 +52,23 @@ ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Anyone can create products" ON products;
 DROP POLICY IF EXISTS "Restaurant owners can create products" ON products;
 DROP POLICY IF EXISTS "Authenticated users can create products" ON products;
-CREATE POLICY "Authenticated users can create products" ON products FOR
-INSERT TO authenticated WITH CHECK (true);
+-- Disallow direct client inserts; use server-side admin endpoints with service role key
+DROP POLICY IF EXISTS "No direct client insert for products" ON products;
+CREATE POLICY "No direct client insert for products" ON products FOR
+INSERT TO authenticated WITH CHECK (false);
 DROP POLICY IF EXISTS "Anyone can update products" ON products;
 DROP POLICY IF EXISTS "Restaurant owners can update products" ON products;
 DROP POLICY IF EXISTS "Authenticated users can update products" ON products;
-CREATE POLICY "Authenticated users can update products" ON products FOR
-UPDATE TO authenticated USING (true);
+-- Disallow direct client updates; use server-side admin endpoints
+DROP POLICY IF EXISTS "No direct client update for products" ON products;
+CREATE POLICY "No direct client update for products" ON products FOR
+UPDATE TO authenticated USING (false);
 DROP POLICY IF EXISTS "Anyone can delete products" ON products;
 DROP POLICY IF EXISTS "Restaurant owners can delete products" ON products;
 DROP POLICY IF EXISTS "Authenticated users can delete products" ON products;
-CREATE POLICY "Authenticated users can delete products" ON products FOR DELETE TO authenticated USING (true);
+-- Disallow direct client deletes; use server-side admin endpoints
+DROP POLICY IF EXISTS "No direct client delete for products" ON products;
+CREATE POLICY "No direct client delete for products" ON products FOR DELETE TO authenticated USING (false);
 DROP POLICY IF EXISTS "Products are viewable by everyone" ON products;
 CREATE POLICY "Products are viewable by everyone" ON products FOR
 SELECT USING (true);

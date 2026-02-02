@@ -70,6 +70,19 @@ export default function CheckoutPage() {
     }
 
     try {
+      // Identificar o restaurante baseado nos produtos
+      let restaurantId = null;
+      const hasProductsFromRestaurant = items.some(item => item.product.restaurant_id);
+      
+      if (hasProductsFromRestaurant) {
+        // Se tem produtos com restaurant_id, usar o restaurante do primeiro produto encontrado
+        const productWithRestaurant = items.find(item => item.product.restaurant_id);
+        restaurantId = productWithRestaurant?.product.restaurant_id;
+      } else {
+        // Se todos são produtos antigos, usar o UUID do demo
+        restaurantId = "f5f457d9-821e-4a21-9029-e181b1bee792";
+      }
+
       // Criar pedido no Supabase
       const response = await fetch("/api/orders", {
         method: "POST",
@@ -85,6 +98,7 @@ export default function CheckoutPage() {
           total: formData.paymentMethod === "pix" ? total * 0.95 : total,
           delivery_fee: formData.deliveryType === "delivery" ? deliveryFee : 0,
           table_id: tableId,
+          userId: restaurantId, // Enviar o ID do restaurante para a API
         }),
       });
 

@@ -184,9 +184,22 @@ export default function EditProductPage() {
         return;
       }
 
-      const { error } = await supabase
-        .from("products")
-        .update({
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+
+      if (!token) {
+        toast.error("Você precisa estar logado para atualizar produtos");
+        setLoading(false);
+        return;
+      }
+
+      const res = await fetch(`/api/admin/products/${productId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
           name: formData.name.trim(),
           description: formData.description.trim() || null,
           price: parseFloat(formData.price),
@@ -194,11 +207,12 @@ export default function EditProductPage() {
           category_id: formData.category_id,
           available: formData.available,
         })
-        .eq("id", productId);
+      });
 
-      if (error) {
-        console.error("Erro ao atualizar produto:", error);
-        throw error;
+      const json = await res.json();
+      if (!res.ok) {
+        console.error('Erro ao atualizar produto (server):', json);
+        throw new Error(json?.error || 'Erro ao atualizar produto');
       }
 
       toast.success("Produto atualizado com sucesso!");

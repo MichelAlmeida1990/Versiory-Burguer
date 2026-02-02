@@ -7,7 +7,7 @@ const nextConfig = {
         headers: [
           {
             key: 'Content-Security-Policy',
-            value: "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' 'wasm-unsafe-eval' 'inline-speculation-rules' *.googleapis.com https: http://localhost:*; style-src 'self' 'unsafe-inline' *.googleapis.com https://fonts.googleapis.com http://fonts.googleapis.com; img-src 'self' data: https: blob: http:; font-src 'self' data: *.gstatic.com https://fonts.gstatic.com http://fonts.gstatic.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://ipapi.co ws://localhost:* wss://localhost:* http://localhost:*; frame-src 'self';"
+            value: "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' 'wasm-unsafe-eval' 'inline-speculation-rules' *.googleapis.com https: http://localhost:*; style-src 'self' 'unsafe-inline' *.googleapis.com https://fonts.googleapis.com http://fonts.googleapis.com; img-src 'self' data: https: blob: http:; font-src 'self' data: *.gstatic.com https://fonts.gstatic.com http://fonts.gstatic.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co ws://localhost:* wss://localhost:* http://localhost:*; frame-src 'self';"
           },
         ],
       },

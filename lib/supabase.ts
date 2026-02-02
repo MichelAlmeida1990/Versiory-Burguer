@@ -23,6 +23,7 @@ export interface Product {
   image: string;
   category_id: string;
   available: boolean;
+  has_options?: boolean; // Indica se produto tem opções configuradas
   track_stock?: boolean;
   stock_quantity?: number;
   low_stock_threshold?: number;

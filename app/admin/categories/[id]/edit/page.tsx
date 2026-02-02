@@ -147,18 +147,31 @@ export default function EditCategoryPage() {
         return;
       }
 
-      const { error } = await supabase
-        .from("categories")
-        .update({
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
+        toast.error("Você precisa estar logado para atualizar categorias");
+        setLoading(false);
+        return;
+      }
+
+      const res = await fetch(`/api/admin/categories/${categoryId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
           name: formData.name.trim(),
           image: formData.image.trim() || null,
           order: parseInt(formData.order) || 0,
         })
-        .eq("id", categoryId);
+      });
 
-      if (error) {
-        console.error("Erro ao atualizar categoria:", error);
-        throw error;
+      const json = await res.json();
+      if (!res.ok) {
+        console.error('Erro ao atualizar categoria (server):', json);
+        throw new Error(json?.error || 'Erro ao atualizar categoria');
       }
 
       toast.success("Categoria atualizada com sucesso!");

@@ -106,23 +106,31 @@ export default function NewCategoryPage() {
         return;
       }
 
-      // Obter usuário logado para associar ao restaurante
-      const { data: { user } } = await supabase.auth.getUser();
-      
-      if (!user) {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
         toast.error("Você precisa estar logado para criar categorias");
+        setLoading(false);
         return;
       }
 
-      const { error } = await supabase.from("categories").insert({
-        name: formData.name.trim(),
-        image: formData.image.trim() || null,
-        order: parseInt(formData.order) || 0,
+      const res = await fetch('/api/admin/categories', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          image: formData.image.trim() || null,
+          order: parseInt(formData.order) || 0,
+        })
       });
 
-      if (error) {
-        console.error("Erro ao criar categoria:", error);
-        throw error;
+      const json = await res.json();
+      if (!res.ok) {
+        console.error('Erro ao criar categoria (server):', json);
+        throw new Error(json?.error || 'Erro ao criar categoria');
       }
 
       toast.success("Categoria cadastrada com sucesso!");

@@ -5,34 +5,78 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  console.log("=== API SUPABASE PATCH INICIADO ===");
+  
   try {
     const body = await request.json();
     const { status } = body;
     const { id: orderId } = await params;
 
-    // Atualizar status do pedido
-    const { error: updateError } = await supabase
+    console.log("=== DADOS RECEBIDOS ===");
+    console.log("orderId:", orderId);
+    console.log("status:", status);
+
+    if (!orderId || !status) {
+      console.error("=== DADOS INVÁLIDOS ===");
+      return NextResponse.json(
+        { error: "Dados inválidos" },
+        { status: 400 }
+      );
+    }
+
+    console.log("=== TESTANDO CONEXÃO SUPABASE ===");
+    
+    // Primeiro, testar se consegue conectar
+    const { data: testData, error: testError } = await supabase
       .from("orders")
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq("id", orderId);
+      .select("id")
+      .limit(1);
 
-    if (updateError) throw updateError;
+    if (testError) {
+      console.error("=== ERRO CONEXÃO SUPABASE ===");
+      console.error("Test error:", testError);
+      return NextResponse.json(
+        { error: `Erro conexão Supabase: ${testError.message}` },
+        { status: 500 }
+      );
+    }
 
-    // Registrar no histórico
-    const { error: historyError } = await supabase
-      .from("order_status_history")
-      .insert({
-        order_id: orderId,
+    console.log("=== CONEXÃO OK, FAZENDO UPDATE ===");
+    
+    // Update simples
+    const { data, error } = await supabase
+      .from("orders")
+      .update({ 
         status,
-      });
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", orderId)
+      .select();
 
-    if (historyError) throw historyError;
+    if (error) {
+      console.error("=== ERRO UPDATE SUPABASE ===");
+      console.error("Update error:", error);
+      return NextResponse.json(
+        { error: `Erro update: ${error.message}` },
+        { status: 500 }
+      );
+    }
 
-    return NextResponse.json({ success: true });
+    console.log("=== SUCESSO ===");
+    console.log("Data:", data);
+
+    return NextResponse.json({ 
+      success: true, 
+      data: data?.[0] || null,
+      message: "Status atualizado com sucesso"
+    });
+
   } catch (error: any) {
-    console.error("Erro ao atualizar status:", error);
+    console.error("=== ERRO CATCH ===");
+    console.error("Error:", error);
+    console.error("Error message:", error.message);
     return NextResponse.json(
-      { error: error.message || "Erro ao atualizar status" },
+      { error: error.message || "Erro desconhecido" },
       { status: 500 }
     );
   }

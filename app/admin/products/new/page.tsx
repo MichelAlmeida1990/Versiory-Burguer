@@ -145,26 +145,40 @@ export default function NewProductPage() {
       }
 
       // Obter usuário logado para associar ao restaurante
-      const { data: { user } } = await supabase.auth.getUser();
-      
-      if (!user) {
+      const { data: { session } } = await supabase.auth.getSession();
+
+      const token = session?.access_token;
+      if (!token) {
         toast.error("Você precisa estar logado para criar produtos");
+        setLoading(false);
         return;
       }
 
-      const { data: newProduct, error } = await supabase.from("products").insert({
-        name: formData.name.trim(),
-        description: formData.description.trim() || null,
-        price: parseFloat(formData.price),
-        image: formData.image.trim() || null,
-        category_id: formData.category_id,
-        available: formData.available,
-      }).select().single();
+      // Chamar API server-side para criar produto
+      const res = await fetch('/api/admin/products', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          description: formData.description.trim() || null,
+          price: parseFloat(formData.price),
+          image: formData.image.trim() || null,
+          category_id: formData.category_id,
+          available: formData.available,
+        })
+      });
 
-      if (error) {
-        console.error("Erro ao criar produto:", error);
-        throw error;
+      const json = await res.json();
+
+      if (!res.ok) {
+        console.error('Erro ao criar produto (server):', json);
+        throw new Error(json?.error || 'Erro ao criar produto');
       }
+
+      const newProduct = json.product;
 
       if (newProduct?.id) {
         setCreatedProductId(newProduct.id);
