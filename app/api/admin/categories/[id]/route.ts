@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase-server';
+import { supabaseAdmin } from '../../../../../lib/supabase-server';
 
 async function verifyAdmin(req: Request) {
   const authHeader = req.headers.get('authorization') || '';
@@ -20,6 +20,28 @@ async function verifyAdmin(req: Request) {
   if (profileError || !profile || profile.role !== 'admin') return { ok: false, status: 403, body: { error: 'Forbidden' } };
 
   return { ok: true, user };
+}
+
+export async function GET(req: Request, { params }: { params: { id: string } }) {
+  try {
+    const id = params.id;
+
+    const { data, error } = await supabaseAdmin
+      .from('categories')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error || !data) {
+      console.error('Error fetching category:', error);
+      return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({ category: data });
+  } catch (err: any) {
+    console.error('Unexpected error (GET /api/admin/categories/[id]):', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }
 
 export async function PUT(req: Request, { params }: { params: { id: string } }) {
@@ -87,7 +109,7 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ deleted: data });
+    return NextResponse.json({ category: data });
   } catch (err: any) {
     console.error('Unexpected error (DELETE /api/admin/categories/[id]):', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

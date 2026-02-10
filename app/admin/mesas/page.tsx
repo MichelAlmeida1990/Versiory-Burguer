@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { supabase, Product } from "@/lib/supabase";
+import { Product } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase-admin";
 import { Header } from "@/components/layout/header";
 import { formatCurrency, formatTime } from "@/lib/utils";
 import { LayoutGrid, Users, CheckCircle, Clock, MoreVertical, Plus, Utensils, QrCode, Printer, X } from "lucide-react";

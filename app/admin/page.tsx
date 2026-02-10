@@ -2,7 +2,8 @@
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Header } from "@/components/layout/header";
-import { Product, Category, supabase } from "@/lib/supabase";
+import { Product, Category } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase-admin";
 import { formatCurrency, formatDate, formatTime, formatDateTime, getTimeAgo } from "@/lib/utils";
 import {
   Plus, Edit, Trash2, Package, Users, DollarSign, TrendingUp,
@@ -167,6 +168,17 @@ function AdminContent() {
         loadData();
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "orders") return;
+
+    const interval = setInterval(() => {
+      loadData();
+    }, 4000);
+
+    return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
@@ -597,6 +609,17 @@ function AdminContent() {
     console.log("🔥🔥🔥 FUNÇÃO CHAMADA! 🔥🔥🔥", { orderId, newStatus });
     
     try {
+      const currentStatus = orders.find((o) => o.id === orderId)?.status;
+      const allowed =
+        (currentStatus === "pending" && newStatus === "confirmed") ||
+        (currentStatus === "ready" && (newStatus === "delivering" || newStatus === "delivered")) ||
+        (currentStatus === "delivering" && newStatus === "delivered");
+
+      if (!allowed) {
+        toast.error("Ação não permitida. A cozinha atualiza preparo/pronto.");
+        return;
+      }
+
       console.log("🔄 Admin: Iniciando atualização", { orderId, newStatus });
       setUpdatingOrderId(orderId); // Marcar que está atualizando
       
@@ -1218,6 +1241,9 @@ function AdminContent() {
                       <div className="w-2 h-2 rounded-full bg-blue-500" />
                       Preparando
                     </h3>
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">
+                      Aguardando cozinha
+                    </span>
                     <span className="bg-blue-500/10 text-blue-500 px-2 py-0.5 rounded-md text-[10px] font-bold">
                       {orders.filter(o => ['confirmed', 'preparing'].includes(o.status) && (orderFilter === 'all' || o.delivery_type === orderFilter)).length}
                     </span>
@@ -1229,8 +1255,7 @@ function AdminContent() {
                         <OrderCard
                           key={order.id}
                           order={order}
-                          nextStatus="ready"
-                          nextLabel="Marcar como Pronto"
+                          nextLabel="Aguardando cozinha"
                           onUpdate={updateOrderStatus}
                           onDelete={handleDeleteOrder}
                         />
@@ -1411,23 +1436,20 @@ function OrderCard({ order, nextStatus, nextLabel, onUpdate, onDelete }: any) {
           <span className="text-primary-yellow font-black">{formatCurrency(order.total)}</span>
         </div>
 
-        <button
-          onClick={() => onUpdate(order.id, nextStatus)}
-          className="w-full bg-primary-yellow text-black py-2.5 rounded-xl font-black text-[11px] uppercase tracking-wider hover:scale-[1.02] transition active:scale-95 flex items-center justify-center gap-2"
-        >
-          {nextLabel} <ArrowRight className="w-3 h-3" />
-        </button>
-
-        <div className="grid grid-cols-2 gap-2 opacity-0 group-hover:opacity-100 transition duration-300">
+        {nextStatus ? (
           <button
-            onClick={() => {
-              const newStatus = prompt("Digite o novo status (pending, preparing, ready, delivering, delivered, cancelled):", order.status);
-              if (newStatus && newStatus !== order.status) onUpdate(order.id, newStatus);
-            }}
-            className="bg-gray-900 text-gray-400 py-2 rounded-lg text-[10px] font-bold hover:text-white transition"
+            onClick={() => onUpdate(order.id, nextStatus)}
+            className="w-full bg-primary-yellow text-black py-2.5 rounded-xl font-black text-[11px] uppercase tracking-wider hover:scale-[1.02] transition active:scale-95 flex items-center justify-center gap-2"
           >
-            MUDAR STATUS
+            {nextLabel} <ArrowRight className="w-3 h-3" />
           </button>
+        ) : (
+          <div className="w-full bg-gray-800 text-gray-400 py-2.5 rounded-xl font-black text-[11px] uppercase tracking-wider text-center">
+            {nextLabel}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-2 opacity-0 group-hover:opacity-100 transition duration-300">
           <button
             onClick={() => onDelete(order.id)}
             className="bg-red-900/20 text-red-500 py-2 rounded-lg text-[10px] font-bold hover:bg-red-500 hover:text-white transition"

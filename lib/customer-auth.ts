@@ -65,7 +65,10 @@ export const customerAuth: CustomerAuth = {
       // Adicionar ao "banco" (simulação)
       (CUSTOMERS_DB as any).push({ ...newCustomer, password });
       
-      // NÃO faz login automático - cliente precisa fazer login manualmente
+      // ⚠️ IMPORTANTE: NÃO faz login automático
+      // Cliente precisa fazer login manualmente na página de login
+      customerAuth.user = null;
+      localStorage.removeItem('customer_user');
       
       return true;
     } catch (error) {

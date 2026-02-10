@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase-server';
+import { supabaseAdmin } from '../../../../../lib/supabase-server';
 
 async function verifyAdmin(req: Request) {
   const authHeader = req.headers.get('authorization') || '';

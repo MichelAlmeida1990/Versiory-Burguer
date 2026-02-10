@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase-admin";
 import { Header } from "@/components/layout/header";
 import { formatCurrency, formatTime, getTimeAgo } from "@/lib/utils";
 import { Package, Clock, CheckCircle, Play, ChevronRight, Bell } from "lucide-react";
@@ -30,7 +30,7 @@ interface OrderItem {
 interface Order {
     id: string;
     customer_name: string;
-    status: "pending" | "preparing" | "ready" | "delivered" | "cancelled";
+    status: "pending" | "confirmed" | "preparing" | "ready" | "delivered" | "cancelled";
     created_at: string;
     total: number;
     delivery_type: string;
@@ -66,7 +66,7 @@ export default function KitchenMonitor() {
             )
           )
         `)
-                .in("status", ["pending", "preparing"])
+                .in("status", ["confirmed", "preparing"])
                 .order("created_at", { ascending: true });
 
             if (error) throw error;
@@ -169,9 +169,9 @@ export default function KitchenMonitor() {
                                             {formatTime(order.created_at)} ({getTimeAgo(order.created_at)})
                                         </div>
                                     </div>
-                                    <span className={`px-2 py-1 rounded text-xs font-bold uppercase ${order.status === "pending" ? "bg-blue-500" : "bg-orange-500"
+                                    <span className={`px-2 py-1 rounded text-xs font-bold uppercase ${order.status === "pending" || order.status === "confirmed" ? "bg-blue-500" : "bg-orange-500"
                                         }`}>
-                                        {order.status === "pending" ? "Pendente" : "Preparando"}
+                                        {order.status === "pending" || order.status === "confirmed" ? "Pendente" : "Preparando"}
                                     </span>
                                 </div>
 
@@ -230,7 +230,7 @@ export default function KitchenMonitor() {
 
                                 {/* Footer/Ações */}
                                 <div className="p-4 bg-black/40 mt-auto flex gap-2">
-                                    {order.status === "pending" ? (
+                                    {order.status === "confirmed" || order.status === "pending" ? (
                                         <button
                                             onClick={() => updateStatus(order.id, "preparing")}
                                             className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-bold flex items-center justify-center gap-2 transition"

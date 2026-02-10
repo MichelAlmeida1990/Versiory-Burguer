@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
         delivery_type: deliveryType || (table_id ? 'table' : 'delivery'),
         total: total || 0,
         delivery_fee: delivery_fee || 0,
-        status: table_id ? "preparing" : "pending",
+        status: "pending",
         table_id: table_id || null,
         user_id: userId || null, // Vínculo com o restaurante
       })
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
         delivery_type: deliveryType || (table_id ? 'table' : 'delivery'),
         total: total || 0,
         delivery_fee: delivery_fee || 0,
-        status: table_id ? "preparing" : "pending",
+        status: "pending",
         table_id: table_id || null,
         user_id: userId || null,
       });

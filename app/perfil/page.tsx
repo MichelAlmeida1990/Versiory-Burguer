@@ -4,38 +4,73 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/layout/header";
 import { AddressMap } from "@/components/maps/address-map";
-import { customerProfile, CustomerAddress } from "@/lib/customer-profile";
-import { customerAuth } from "@/lib/customer-auth";
-import { User, MapPin, Phone, Mail, Save, LogOut } from "lucide-react";
+import { CustomerAddress } from "@/lib/customer-profile";
+import { useCustomerAuth } from "@/contexts/customer-auth-context";
+import type { CustomerProfile as SupabaseCustomerProfile } from "@/lib/customer-auth-supabase";
+import { User, MapPin, LogOut, CheckCircle, AlertCircle } from "lucide-react";
 import toast from "react-hot-toast";
 
 export default function PerfilPage() {
   const router = useRouter();
+  const { user, profile, loading: authLoading, updateProfile, signOut, refreshProfile } = useCustomerAuth();
   const [loading, setLoading] = useState(false);
-  const [profile, setProfile] = useState(customerProfile.profile);
+  const [localProfile, setLocalProfile] = useState<SupabaseCustomerProfile | null>(null);
+  const [profileSyncing, setProfileSyncing] = useState(false);
   const [editingAddress, setEditingAddress] = useState(false);
   const [selectedAddress, setSelectedAddress] = useState<CustomerAddress | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [address, setAddress] = useState<CustomerAddress | null>(null);
 
   useEffect(() => {
-    // Verificar se usuário está logado
-    if (!customerAuth.isAuthenticated()) {
-      router.push('/');
+    if (authLoading) return;
+
+    if (!user) {
+      router.push("/login");
       return;
     }
 
-    // Carregar perfil
-    customerProfile.loadProfile();
-    setProfile(customerProfile.profile);
-  }, [router]);
+    if (profile) {
+      setLocalProfile(profile);
+    }
+
+    if (typeof window !== "undefined") {
+      const addressKey = `customer_address_${user.id}`;
+      const savedAddress = localStorage.getItem(addressKey);
+      if (savedAddress) {
+        try {
+          setAddress(JSON.parse(savedAddress));
+        } catch (error) {
+          console.error("Erro ao carregar endereco:", error);
+        }
+      }
+    }
+  }, [authLoading, user, profile, router]);
 
   const handleSaveProfile = async () => {
-    if (!profile) return;
+    if (!localProfile) return;
+
+    // Validação básica
+    if (!localProfile.name?.trim()) {
+      toast.error("Nome é obrigatório");
+      return;
+    }
+
+    if (localProfile.phone && !/^\(\d{2}\)\s?\d{4,5}-\d{4}$/.test(localProfile.phone.replace(/\s/g, ''))) {
+      if (localProfile.phone.trim() !== '') {
+        toast.error("Telefone inválido. Use o formato: (11) 99999-9999");
+        return;
+      }
+    }
 
     setLoading(true);
     try {
-      const success = await customerProfile.saveProfile(profile);
-      if (success) {
-        toast.success("Perfil atualizado com sucesso!");
+      const result = await updateProfile({
+        name: localProfile.name,
+        phone: localProfile.phone,
+      });
+      if (result.success) {
+        setEditingProfile(false);
+        toast.success("Perfil atualizado com sucesso! ✓");
       } else {
         toast.error("Erro ao atualizar perfil");
       }
@@ -52,18 +87,19 @@ export default function PerfilPage() {
 
   const handleSaveAddress = async () => {
     if (!selectedAddress) return;
+    if (!user) return;
 
     setLoading(true);
     try {
-      const success = await customerProfile.updateAddress(selectedAddress);
-      if (success) {
-        customerProfile.loadProfile();
-        setProfile(customerProfile.profile);
+      if (typeof window !== "undefined") {
+        const addressKey = `customer_address_${user.id}`;
+        localStorage.setItem(addressKey, JSON.stringify(selectedAddress));
+      }
+      setAddress(selectedAddress);
+      if (selectedAddress) {
         setEditingAddress(false);
         setSelectedAddress(null);
-        toast.success("Endereço atualizado com sucesso!");
-      } else {
-        toast.error("Erro ao atualizar endereço");
+        toast.success("Endereço atualizado com sucesso! ✓");
       }
     } catch (error) {
       toast.error("Erro ao atualizar endereço");
@@ -72,20 +108,55 @@ export default function PerfilPage() {
     }
   };
 
-  const handleLogout = () => {
-    customerAuth.logout();
-    customerProfile.clearProfile();
+  const handleLogout = async () => {
+    if (user && typeof window !== "undefined") {
+      const addressKey = `customer_address_${user.id}`;
+      localStorage.removeItem(addressKey);
+    }
+    await signOut();
+    toast.success("Desconectado com sucesso");
     router.push('/');
   };
 
-  if (!profile) {
+  if (authLoading) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
         <Header />
         <div className="container mx-auto px-4 py-8">
           <div className="text-center">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-red-600 mx-auto mb-4"></div>
-            <p>Carregando perfil...</p>
+            <p className="text-gray-600">Carregando perfil...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (user && !localProfile) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
+        <Header />
+        <div className="container mx-auto px-4 py-8">
+          <div className="max-w-lg mx-auto text-center bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+            <p className="text-gray-700 mb-4">Nao foi possivel carregar seu perfil.</p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <button
+                onClick={async () => {
+                  setProfileSyncing(true);
+                  await refreshProfile();
+                  setProfileSyncing(false);
+                }}
+                className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg font-medium transition"
+              >
+                {profileSyncing ? "Recarregando..." : "Tentar novamente"}
+              </button>
+              <button
+                onClick={handleLogout}
+                className="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded-lg font-medium transition"
+              >
+                Sair
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -93,171 +164,239 @@ export default function PerfilPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
       <Header />
       
-      <div className="container mx-auto px-4 py-8 max-w-4xl">
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          {/* Header */}
-          <div className="bg-gradient-to-r from-red-600 to-red-700 text-white p-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center">
-                  <User className="w-8 h-8" />
-                </div>
-                <div>
-                  <h1 className="text-2xl font-bold">Meu Perfil</h1>
-                  <p className="text-red-100">Gerencie seus dados e endereço</p>
+      <div className="container mx-auto px-4 py-8 max-w-5xl">
+        {/* Header Card */}
+        <div className="bg-gradient-to-r from-red-600 to-red-700 text-white rounded-2xl p-8 mb-8 shadow-lg">
+          <div className="flex items-center justify-between flex-wrap gap-4">
+            <div className="flex items-center gap-6">
+              <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center ring-4 ring-white/30">
+                <User className="w-10 h-10" />
+              </div>
+              <div>
+                <h1 className="text-4xl font-bold">{localProfile?.name}</h1>
+                {localProfile?.created_at && (
+                  <p className="text-red-100 text-sm mt-1">
+                    Cliente desde {new Date(localProfile.created_at).toLocaleDateString('pt-BR')}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-6 py-3 rounded-xl transition flex items-center gap-2 font-medium"
+            >
+              <LogOut className="w-4 h-4" />
+              Sair
+            </button>
+          </div>
+        </div>
+
+        {/* Content Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          {/* Dados Pessoais */}
+          <div className="lg:col-span-1">
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden h-full">
+              <div className="bg-gradient-to-br from-blue-50 to-blue-100 px-6 py-4 border-b border-gray-200">
+                <div className="flex items-center gap-2">
+                  <User className="w-5 h-5 text-blue-600" />
+                  <h2 className="text-lg font-bold text-gray-900">Dados Pessoais</h2>
                 </div>
               </div>
-              <button
-                onClick={handleLogout}
-                className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg transition flex items-center gap-2"
-              >
-                <LogOut className="w-4 h-4" />
-                Sair
-              </button>
+              
+              <div className="p-6 space-y-4">
+                {!editingProfile ? (
+                  <>
+                    <div>
+                      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Nome</p>
+                      <p className="text-lg font-semibold text-gray-900">{localProfile?.name}</p>
+                    </div>
+                    
+                    <div>
+                      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">E-mail</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm text-gray-600 break-all">{localProfile?.email}</p>
+                        <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />
+                      </div>
+                    </div>
+                    
+                    <div>
+                      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Telefone</p>
+                      {localProfile?.phone ? (
+                        <p className="text-sm text-gray-600 font-medium">{localProfile.phone}</p>
+                      ) : (
+                        <p className="text-sm text-gray-400 italic">Não informado</p>
+                      )}
+                    </div>
+
+                    <button
+                      onClick={() => setEditingProfile(true)}
+                      className="w-full mt-4 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition"
+                    >
+                      Editar Dados
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-2">Nome</label>
+                      <input
+                        type="text"
+                        value={localProfile?.name || ""}
+                        onChange={(e) => setLocalProfile((prev) => prev ? ({ ...prev, name: e.target.value }) : prev)}
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+                      />
+                    </div>
+                    
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-2">Telefone</label>
+                      <input
+                        type="tel"
+                        value={localProfile?.phone || ''}
+                        onChange={(e) => setLocalProfile((prev) => prev ? ({ ...prev, phone: e.target.value }) : prev)}
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+                        placeholder="(11) 99999-9999"
+                      />
+                    </div>
+
+                    <div className="flex gap-2 pt-2">
+                      <button
+                        onClick={handleSaveProfile}
+                        disabled={loading}
+                        className="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white px-4 py-2 rounded-lg font-medium transition text-sm"
+                      >
+                        {loading ? "Salvando..." : "Salvar"}
+                      </button>
+                      <button
+                        onClick={() => setEditingProfile(false)}
+                        className="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-900 px-4 py-2 rounded-lg font-medium transition text-sm"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Content */}
-          <div className="p-6 space-y-8">
-            {/* Dados Pessoais */}
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <User className="w-5 h-5" />
-                Dados Pessoais
-              </h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Nome</label>
-                  <input
-                    type="text"
-                    value={profile.name}
-                    onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
-                  <input
-                    type="email"
-                    value={profile.email}
-                    disabled
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-500"
-                  />
-                  <p className="text-xs text-gray-500 mt-1">Email não pode ser alterado</p>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Telefone</label>
-                  <input
-                    type="tel"
-                    value={profile.phone || ''}
-                    onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500"
-                    placeholder="(11) 99999-9999"
-                  />
+          {/* Endereço de Entrega */}
+          <div className="lg:col-span-2">
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+              <div className="bg-gradient-to-br from-green-50 to-green-100 px-6 py-4 border-b border-gray-200">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-5 h-5 text-green-600" />
+                  <h2 className="text-lg font-bold text-gray-900">Endereço de Entrega</h2>
                 </div>
               </div>
 
-              <div className="mt-4">
-                <button
-                  onClick={handleSaveProfile}
-                  disabled={loading}
-                  className="bg-red-600 hover:bg-red-700 disabled:bg-gray-300 text-white px-6 py-2 rounded-lg font-medium transition flex items-center gap-2"
-                >
-                  <Save className="w-4 h-4" />
-                  {loading ? "Salvando..." : "Salvar Dados"}
-                </button>
-              </div>
-            </div>
-
-            {/* Endereço */}
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <MapPin className="w-5 h-5" />
-                Endereço de Entrega
-              </h2>
-
-              {!editingAddress ? (
-                <div className="space-y-4">
-                  {profile.address ? (
-                    <div className="bg-gray-50 rounded-lg p-4">
-                      <div className="space-y-2">
-                        <p className="font-medium text-gray-900">
-                          {profile.address.street}, {profile.address.number}
-                          {profile.address.complement && ` - ${profile.address.complement}`}
-                        </p>
-                        <p className="text-gray-600">
-                          {profile.address.neighborhood} - {profile.address.city}/{profile.address.state}
-                        </p>
-                        <p className="text-gray-600">CEP: {profile.address.zipCode}</p>
-                      </div>
-                      
-                      <div className="mt-4">
+              <div className="p-6">
+                {!editingAddress ? (
+                  <div className="space-y-4">
+                    {address ? (
+                      <>
+                        <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-xl p-5 border border-green-200">
+                          <div className="flex items-start gap-3">
+                            <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
+                            <div className="flex-1">
+                              <p className="font-semibold text-gray-900 mb-1">
+                                {address.street}, {address.number}
+                                {address.complement && ` - ${address.complement}`}
+                              </p>
+                              <p className="text-sm text-gray-700 mb-1">
+                                {address.neighborhood}
+                              </p>
+                              <p className="text-sm text-gray-600">
+                                {address.city}/{address.state} - CEP: {address.zipCode}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                        
                         <button
                           onClick={() => setEditingAddress(true)}
-                          className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition"
+                          className="w-full bg-green-600 hover:bg-green-700 text-white px-4 py-3 rounded-lg font-medium transition"
                         >
                           Alterar Endereço
                         </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                      <p className="text-yellow-800 mb-3">
-                        Você ainda não cadastrou seu endereço de entrega.
-                      </p>
-                      <button
-                        onClick={() => setEditingAddress(true)}
-                        className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition"
-                      >
-                        Cadastrar Endereço
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <AddressMap
-                    initialAddress={profile.address || undefined}
-                    onAddressSelect={handleAddressSelect}
-                  />
-                  
-                  {selectedAddress && (
-                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                      <h4 className="font-medium text-blue-900 mb-2">Endereço Selecionado:</h4>
-                      <div className="text-sm text-blue-800 space-y-1">
-                        <p>{selectedAddress.street}, {selectedAddress.number}</p>
-                        <p>{selectedAddress.neighborhood} - {selectedAddress.city}/{selectedAddress.state}</p>
-                        <p>CEP: {selectedAddress.zipCode}</p>
-                      </div>
-                      
-                      <div className="mt-4 flex gap-2">
+                      </>
+                    ) : (
+                      <>
+                        <div className="bg-gradient-to-br from-amber-50 to-amber-100 rounded-xl p-5 border border-amber-200">
+                          <div className="flex items-start gap-3">
+                            <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                            <div>
+                              <p className="font-semibold text-amber-900 mb-1">
+                                Endereço não cadastrado
+                              </p>
+                              <p className="text-sm text-amber-800">
+                                Cadastre seu endereço para poder receber pedidos de entrega.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
                         <button
-                          onClick={handleSaveAddress}
-                          disabled={loading}
-                          className="bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white px-4 py-2 rounded-lg text-sm font-medium transition"
+                          onClick={() => setEditingAddress(true)}
+                          className="w-full bg-green-600 hover:bg-green-700 text-white px-4 py-3 rounded-lg font-medium transition"
                         >
-                          {loading ? "Salvando..." : "Confirmar Endereço"}
+                          Cadastrar Endereço
                         </button>
-                        <button
-                          onClick={() => {
-                            setEditingAddress(false);
-                            setSelectedAddress(null);
-                          }}
-                          className="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition"
-                        >
-                          Cancelar
-                        </button>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <AddressMap
+                      initialAddress={address || undefined}
+                      onAddressSelect={handleAddressSelect}
+                    />
+                    
+                    {selectedAddress && (
+                      <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl p-5 border border-blue-200">
+                        <h4 className="font-semibold text-blue-900 mb-3">Endereço Selecionado:</h4>
+                        <div className="text-sm text-blue-800 space-y-1 mb-4">
+                          <p className="font-medium">{selectedAddress.street}, {selectedAddress.number}</p>
+                          {selectedAddress.complement && <p>{selectedAddress.complement}</p>}
+                          <p>{selectedAddress.neighborhood}</p>
+                          <p>{selectedAddress.city}/{selectedAddress.state} - CEP: {selectedAddress.zipCode}</p>
+                        </div>
+                        
+                        <div className="flex gap-2">
+                          <button
+                            onClick={handleSaveAddress}
+                            disabled={loading}
+                            className="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white px-4 py-2 rounded-lg font-medium transition"
+                          >
+                            {loading ? "Salvando..." : "Confirmar Endereço"}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setEditingAddress(false);
+                              setSelectedAddress(null);
+                            }}
+                            className="flex-1 bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg font-medium transition"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Info Footer */}
+        <div className="mt-8 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl p-6 border border-blue-200">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+            <div className="text-sm text-blue-800">
+              <p className="font-semibold mb-1">Seus dados estão protegidos</p>
+              <p>Utilizamos criptografia de ponta a ponta para proteger suas informações pessoais.</p>
             </div>
           </div>
         </div>

@@ -1,19 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ShoppingCart, Menu, X, User } from "lucide-react";
 import { CartButton } from "@/components/cart/cart-button";
-import { customerAuth } from "@/lib/customer-auth";
+import { useCustomerAuth } from "@/contexts/customer-auth-context";
 
 export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-
-  useEffect(() => {
-    setIsLoggedIn(customerAuth.isAuthenticated());
-  }, []);
+  const { user } = useCustomerAuth();
 
   return (
     <header className="sticky top-0 z-50 w-full bg-white shadow-md">
@@ -52,13 +48,15 @@ export function Header() {
           >
             Combos
           </Link>
-          <Link
-            href="/pedidos"
-            className="text-gray-700 hover:text-red-600 font-medium transition"
-          >
-            Meus Pedidos
-          </Link>
-          {isLoggedIn && (
+          {user && (
+            <Link
+              href="/pedidos"
+              className="text-gray-700 hover:text-red-600 font-medium transition"
+            >
+              Meus Pedidos
+            </Link>
+          )}
+          {user && (
             <Link
               href="/perfil"
               className="text-gray-700 hover:text-red-600 font-medium transition flex items-center gap-1"
@@ -78,6 +76,18 @@ export function Header() {
           >
             <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" />
             <span className="hidden sm:inline">Fazer Pedido</span>
+          </Link>
+
+          <Link
+            href={user ? "/perfil" : "/login"}
+            className={`hidden md:flex items-center justify-center w-10 h-10 rounded-full border transition ${user
+              ? "bg-red-600 text-white border-red-600"
+              : "bg-white text-gray-700 border-gray-300 hover:border-red-300 hover:text-red-600"
+            }`}
+            title={user ? "Perfil" : "Entrar"}
+            aria-label={user ? "Perfil" : "Entrar"}
+          >
+            <User className="w-5 h-5" />
           </Link>
           
           {/* Mobile Menu Button */}
@@ -120,23 +130,26 @@ export function Header() {
             >
               Combos
             </Link>
-            <Link
-              href="/pedidos"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block text-gray-700 hover:text-red-600 font-medium transition py-2"
-            >
-              Meus Pedidos
-            </Link>
-            {isLoggedIn && (
+            {user && (
               <Link
-                href="/perfil"
+                href="/pedidos"
                 onClick={() => setMobileMenuOpen(false)}
-                className="block text-gray-700 hover:text-red-600 font-medium transition py-2 flex items-center gap-2"
+                className="block text-gray-700 hover:text-red-600 font-medium transition py-2"
               >
-                <User className="w-4 h-4" />
-                Meu Perfil
+                Meus Pedidos
               </Link>
             )}
+            <Link
+              href={user ? "/perfil" : "/login"}
+              onClick={() => setMobileMenuOpen(false)}
+              className={`block font-medium transition py-2 flex items-center gap-2 ${user
+                ? "text-gray-700 hover:text-red-600"
+                : "text-gray-700 hover:text-red-600"
+              }`}
+            >
+              <User className={`w-4 h-4 ${user ? "text-red-600" : "text-gray-600"}`} />
+              {user ? "Meu Perfil" : "Entrar"}
+            </Link>
           </div>
         </nav>
       )}

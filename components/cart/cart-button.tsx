@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { ShoppingCart } from "lucide-react";
 import { useCartStore } from "@/store/cart-store";
 import { CustomerAuthModal } from "@/components/auth/customer-auth-modal";
-import { customerAuth } from "@/lib/customer-auth";
+import { useCustomerAuth } from "@/contexts/customer-auth-context";
 
 export function CartButton() {
   const [mounted, setMounted] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const router = useRouter();
+  const { user } = useCustomerAuth();
   const items = useCartStore((state) => state.items);
   const itemCount = items.reduce((count, item) => count + item.quantity, 0);
 
@@ -19,7 +20,7 @@ export function CartButton() {
   }, []);
 
   const handleCartClick = () => {
-    if (!customerAuth.isAuthenticated()) {
+    if (!user) {
       setShowAuthModal(true);
     } else {
       router.push('/carrinho');

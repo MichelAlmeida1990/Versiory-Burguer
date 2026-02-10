@@ -17,25 +17,33 @@ interface ProductWithOptions extends Product {
 
 interface ProductCardProps {
   product: ProductWithOptions;
+  onAddToCart?: (product: Product, selectedOptions?: SelectedOption[], totalPrice?: number) => void;
 }
 
-export function ProductCard({ product }: ProductCardProps) {
+export function ProductCard({ product, onAddToCart }: ProductCardProps) {
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const [imageError, setImageError] = useState(false);
   const { addItem } = useCartStore();
 
   const handleAddClick = () => {
     console.log("🔘 Clicou no botão adicionar:", product.name);
-    console.log("🔍 Tem opções?", product.has_options, product.options?.length);
-    
-    if (product.has_options || (product.options && product.options.length > 0)) {
+    console.log("🔍 Tem opções?", product.has_options, "Quantidade:", product.options?.length);
+
+    const hasOptions = product.has_options || (product.options && product.options.length > 0);
+    const optionsUnknown = typeof product.options === "undefined";
+
+    if (hasOptions || optionsUnknown) {
       console.log("📋 Abrindo modal de opções");
       setShowOptionsModal(true);
     } else {
       console.log("🛒 Adicionando diretamente ao carrinho");
       try {
-        addItem(product as Product, 1, "");
-        toast.success(`${product.name} adicionado ao carrinho!`);
+        if (onAddToCart) {
+          onAddToCart(product as Product);
+        } else {
+          addItem(product as Product, 1, "");
+          toast.success(`${product.name} adicionado ao carrinho!`);
+        }
         console.log("✅ Sucesso ao adicionar ao carrinho");
       } catch (error) {
         console.error("❌ Erro ao adicionar ao carrinho:", error);
@@ -46,8 +54,12 @@ export function ProductCard({ product }: ProductCardProps) {
 
   const handleConfirmOptions = (selectedOptions: SelectedOption[], totalPrice: number) => {
     try {
-      addItem(product as Product, 1, "", selectedOptions, totalPrice);
-      toast.success(`${product.name} adicionado ao carrinho com opções!`);
+      if (onAddToCart) {
+        onAddToCart(product as Product, selectedOptions, totalPrice);
+      } else {
+        addItem(product as Product, 1, "", selectedOptions, totalPrice);
+        toast.success(`${product.name} adicionado ao carrinho com opções!`);
+      }
       setShowOptionsModal(false);
     } catch (error) {
       console.error("Erro ao adicionar ao carrinho com opções:", error);
@@ -174,14 +186,12 @@ export function ProductCard({ product }: ProductCardProps) {
       </div>
 
       {/* Modal de Opções - renderizado via portal */}
-      {showOptionsModal && (
-        <ProductOptionsModal
-          product={product}
-          isOpen={showOptionsModal}
-          onClose={() => setShowOptionsModal(false)}
-          onConfirm={handleConfirmOptions}
-        />
-      )}
+      <ProductOptionsModal
+        product={product}
+        isOpen={showOptionsModal}
+        onClose={() => setShowOptionsModal(false)}
+        onConfirm={handleConfirmOptions}
+      />
     </motion.div>
   );
 }

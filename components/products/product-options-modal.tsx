@@ -121,7 +121,7 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
     return () => {
       document.body.style.overflow = 'unset';
     };
-  }, [isOpen, product.id, loadOptions]);
+  }, [isOpen, product.id, product.price, loadOptions]);
 
   const calculateTotal = useCallback(() => {
     let total = product.price;
@@ -217,19 +217,21 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
     onClose();
   };
 
-  if (!isOpen) return null;
-
   if (!mounted) {
     return null;
   }
 
   if (typeof document === 'undefined') return null;
 
-  const modalContent = (
-    <>
+  return createPortal(
+    <AnimatePresence mode="wait">
       {isOpen && (
-        <div
+        <motion.div
           key="modal-overlay"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
           className="fixed inset-0 z-[9999] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/70 backdrop-blur-sm"
           style={{ 
             position: 'fixed',
@@ -251,8 +253,12 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
           }}
           tabIndex={-1}
         >
-          <div
+          <motion.div
             key="modal-content"
+            initial={{ y: 1000, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 1000, opacity: 0 }}
+            transition={{ duration: 0.3, ease: "easeOut" }}
             className="bg-white rounded-t-3xl md:rounded-2xl max-w-4xl w-full max-h-[95vh] md:max-h-[90vh] overflow-hidden shadow-2xl flex flex-col relative z-[10000]"
             onClick={(e) => e.stopPropagation()}
           >
@@ -516,11 +522,10 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
                 </>
               )}
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
-    </>
+    </AnimatePresence>,
+    document.body
   );
-
-  return createPortal(modalContent, document.body);
 }

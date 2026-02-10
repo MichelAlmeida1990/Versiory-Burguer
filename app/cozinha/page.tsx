@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { formatDate } from "@/lib/utils";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase-admin";
 import { Clock, CheckCircle, Package } from "lucide-react";
 import toast from "react-hot-toast";
 import { MenuNavegacao } from "@/components/navigation/menu-navegacao";
+import { AuthGuard } from "@/components/admin/auth-guard";
 
 interface Order {
   id: string;
@@ -46,6 +47,12 @@ export default function CozinhaPage() {
 
   const loadOrders = async () => {
     try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        setOrders([]);
+        return;
+      }
+
       const { data, error } = await supabase
         .from("orders")
         .select(`
@@ -59,7 +66,8 @@ export default function CozinhaPage() {
             )
           )
         `)
-        .in("status", ["confirmed", "preparing", "ready"])
+        .eq("user_id", user.id)
+        .in("status", ["pending", "confirmed", "preparing", "ready"])
         .order("created_at", { ascending: true });
 
       if (error) throw error;
@@ -104,28 +112,31 @@ export default function CozinhaPage() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      <MenuNavegacao />
-      <div className="max-w-7xl mx-auto p-3 md:p-4">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 md:mb-8">
-          <h1 className="text-2xl md:text-4xl font-bold">Cozinha - Pedidos</h1>
-          <label className="flex items-center gap-2 cursor-pointer text-sm md:text-base">
-            <input
-              type="checkbox"
-              checked={soundEnabled}
-              onChange={(e) => setSoundEnabled(e.target.checked)}
-              className="w-4 h-4 md:w-5 md:h-5"
-            />
-            <span>Som de Notificação</span>
-          </label>
-        </div>
+    <AuthGuard>
+      <div className="min-h-screen bg-black text-white">
+        <MenuNavegacao />
+        <div className="max-w-7xl mx-auto p-3 md:p-4">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 md:mb-8">
+            <h1 className="text-2xl md:text-4xl font-bold">Cozinha - Pedidos</h1>
+            <label className="flex items-center gap-2 cursor-pointer text-sm md:text-base">
+              <input
+                type="checkbox"
+                checked={soundEnabled}
+                onChange={(e) => setSoundEnabled(e.target.checked)}
+                className="w-4 h-4 md:w-5 md:h-5"
+              />
+              <span>Som de Notificação</span>
+            </label>
+          </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
           {orders.map((order) => (
             <div
               key={order.id}
               className={`bg-gray-900 rounded-lg p-4 md:p-6 border-2 ${
-                order.status === "confirmed"
+                order.status === "pending"
+                  ? "border-blue-500 animate-pulse"
+                  : order.status === "confirmed"
                   ? "border-yellow-500 animate-pulse"
                   : order.status === "preparing"
                   ? "border-orange-500"
@@ -144,6 +155,9 @@ export default function CozinhaPage() {
                   </p>
                   <p className="text-gray-300 mt-1 md:mt-2 text-sm md:text-base">{order.customer_name}</p>
                 </div>
+                {order.status === "pending" && (
+                  <Clock className="w-6 h-6 md:w-8 md:h-8 text-blue-500 animate-spin flex-shrink-0 ml-2" />
+                )}
                 {order.status === "confirmed" && (
                   <Clock className="w-6 h-6 md:w-8 md:h-8 text-yellow-500 animate-spin flex-shrink-0 ml-2" />
                 )}
@@ -212,6 +226,14 @@ export default function CozinhaPage() {
               </div>
 
               <div className="flex gap-2">
+                {order.status === "pending" && (
+                  <button
+                    onClick={() => updateStatus(order.id, "preparing")}
+                    className="flex-1 bg-blue-600 hover:bg-blue-700 px-3 md:px-4 py-2 rounded-lg font-bold transition text-sm md:text-base"
+                  >
+                    Iniciar Preparo
+                  </button>
+                )}
                 {order.status === "confirmed" && (
                   <button
                     onClick={() => updateStatus(order.id, "preparing")}
@@ -244,8 +266,9 @@ export default function CozinhaPage() {
             <p className="mt-2">Aguardando novos pedidos...</p>
           </div>
         )}
+        </div>
       </div>
-    </div>
+    </AuthGuard>
   );
 }
 

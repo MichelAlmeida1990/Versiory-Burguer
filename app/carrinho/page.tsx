@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { CustomerAuthModal } from "@/components/auth/customer-auth-modal";
-import { customerAuth } from "@/lib/customer-auth";
+import { useCustomerAuth } from "@/contexts/customer-auth-context";
 
 export default function CarrinhoPage() {
   const router = useRouter();
@@ -21,24 +21,8 @@ export default function CarrinhoPage() {
   const [coupon, setCoupon] = useState("");
   const [discount, setDiscount] = useState(0);
   const [optionNames, setOptionNames] = useState<Record<string, string>>({});
-  const [user, setUser] = useState<any>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
-
-  // Verificar se usuário está logado
-  useEffect(() => {
-    const checkUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      setUser(user);
-    };
-    
-    checkUser();
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
+  const { user, signOut } = useCustomerAuth();
 
   const loadOptionNames = useCallback(async () => {
     const allOptionValueIds = new Set<string>();
@@ -83,7 +67,7 @@ export default function CarrinhoPage() {
     }
     
     // Verificar se usuário está logado
-    if (!customerAuth.isAuthenticated()) {
+    if (!user) {
       setShowAuthModal(true);
       return;
     }
@@ -413,8 +397,7 @@ export default function CarrinhoPage() {
                     </p>
                     <button
                       onClick={async () => {
-                        await supabase.auth.signOut();
-                        setUser(null);
+                        await signOut();
                         toast.success("Logout realizado!");
                       }}
                       className="text-xs text-gray-500 hover:text-gray-300 underline"

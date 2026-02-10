@@ -19,6 +19,7 @@ export default function CardapioPage() {
   const setTableId = useCartStore((state) => state.setTableId);
 
   useEffect(() => {
+    console.log("🟢 Cardápio: useEffect iniciado");
     // Capturar mesa da URL (?mesa=ID)
     const params = new URLSearchParams(window.location.search);
     const mesaId = params.get("mesa");
@@ -27,43 +28,86 @@ export default function CardapioPage() {
       toast.success(`Você está na Mesa ${mesaId}`);
     }
 
-    loadData();
+    (async () => {
+      try {
+        console.log("🟢 Cardápio: chamando loadData");
+        await loadData();
+        console.log("🟢 Cardápio: loadData finalizado");
+      } catch (e) {
+        console.error("🛑 Cardápio: erro ao executar loadData:", e);
+      }
+    })();
   }, [setTableId]);
 
   const loadData = async () => {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
     try {
+      setLoading(true);
+      console.log("🟢 Cardápio: loadData iniciado");
+
+      // Safety timeout para evitar ficar preso no estado de loading
+      timeoutId = setTimeout(() => {
+        console.error("Timeout ao carregar cardápio");
+        toast.error("Tempo esgotado ao carregar o cardápio. Tente novamente.");
+        setLoading(false);
+      }, 8000);
+
       // Carregar categorias (sistema único)
-      const { data: categoriesData } = await supabase
+      const { data: categoriesData, error: categoriesError } = await supabase
         .from("categories")
         .select("*")
         .order("order");
 
+      console.log("🟢 Cardápio: categorias carregadas", { length: categoriesData?.length ?? 0, error: categoriesError });
+
       // Carregar produtos (sistema único)
-      const { data: productsData } = await supabase
+      const { data: productsData, error: productsError } = await supabase
         .from("products")
         .select("*")
         .eq("available", true) // Apenas produtos ativos
         .order("name");
 
-      console.log("📦 Produtos no cardápio:", productsData?.length || 0);
+      console.log("🟢 Cardápio: produtos carregados", { length: productsData?.length ?? 0, sample: productsData?.slice(0,3).map((p:any)=>p.name) });
+
+      // Carregar opções de produtos COM valores
+      let productsWithOptions = productsData || [];
+      if (productsWithOptions.length > 0) {
+        const { data: optionsData, error: optionsError } = await supabase
+          .from("product_options")
+          .select("*, product_option_values(*)");
+
+        console.log("📋 Opções carregadas:", optionsData?.length || 0, optionsError);
+
+        // Mapear opções para cada produto
+        if (optionsData) {
+          productsWithOptions = productsWithOptions.map(product => {
+            const productOptions = optionsData.filter(opt => opt.product_id === product.id);
+            return {
+              ...product,
+              options: productOptions,
+              has_options: productOptions.length > 0
+            };
+          });
+
+          console.log("📦 Produtos mapeados com opções:", productsWithOptions.length);
+        }
+      }
+
       if (categoriesData) setCategories(categoriesData);
-      if (productsData) setProducts(productsData);
+      if (productsWithOptions) setProducts(productsWithOptions);
     } catch (error) {
       console.error("Erro ao carregar dados:", error);
       toast.error("Erro ao carregar cardápio");
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       setLoading(false);
+      console.log("🟢 Cardápio: loadData finalizado (loading=false)");
     }
   };
 
   const filteredProducts = selectedCategory
     ? products.filter((p) => p.category_id === selectedCategory)
     : products;
-
-  const handleAddToCart = (product: Product, selectedOptions?: any[], totalPrice?: number) => {
-    addItem(product, 1, undefined, selectedOptions, totalPrice);
-    toast.success(`${product.name} adicionado ao carrinho!`);
-  };
 
   if (loading) {
     return (
@@ -139,7 +183,6 @@ export default function CardapioPage() {
             <ProductCard
               key={product.id}
               product={product}
-              onAddToCart={handleAddToCart}
             />
           ))}
         </div>

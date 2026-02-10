@@ -18,7 +18,7 @@ declare global {
 export function AddressMap({ initialAddress, onAddressSelect, className = "" }: AddressMapProps) {
   const mapRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<any>(null);
-  const [marker, setMarker] = useState<any>(null);
+  const markerRef = useRef<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -68,7 +68,7 @@ export function AddressMap({ initialAddress, onAddressSelect, className = "" }: 
     // Adicionar marcador inicial
     if (initialAddress) {
       const initialMarker = window.L.marker([defaultLat, defaultLng]).addTo(leafletMap);
-      setMarker(initialMarker);
+      markerRef.current = initialMarker;
     }
 
     // Evento de clique no mapa
@@ -76,11 +76,11 @@ export function AddressMap({ initialAddress, onAddressSelect, className = "" }: 
       const { lat, lng } = e.latlng;
       
       // Atualizar marcador
-      if (marker) {
-        marker.setLatLng([lat, lng]);
+      if (markerRef.current) {
+        markerRef.current.setLatLng([lat, lng]);
       } else {
         const newMarker = window.L.marker([lat, lng]).addTo(leafletMap);
-        setMarker(newMarker);
+        markerRef.current = newMarker;
       }
 
       // Reverse geocoding (obter endereço a partir das coordenadas)
@@ -137,11 +137,11 @@ export function AddressMap({ initialAddress, onAddressSelect, className = "" }: 
           map.setView([latitude, longitude], 15);
           
           // Atualizar marcador
-          if (marker) {
-            marker.setLatLng([latitude, longitude]);
+          if (markerRef.current) {
+            markerRef.current.setLatLng([latitude, longitude]);
           } else {
             const newMarker = window.L.marker([latitude, longitude]).addTo(map);
-            setMarker(newMarker);
+            markerRef.current = newMarker;
           }
 
           // Obter endereço

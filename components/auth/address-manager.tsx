@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { Home, Briefcase, Plus, Trash2, Edit2 } from "lucide-react";
 
@@ -39,11 +39,7 @@ export function AddressManager({ userId, onAddressSelect }: AddressManagerProps)
     is_default: false
   });
 
-  useEffect(() => {
-    loadAddresses();
-  }, [userId]);
-
-  const loadAddresses = async () => {
+  const loadAddresses = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from("user_addresses")
@@ -58,7 +54,11 @@ export function AddressManager({ userId, onAddressSelect }: AddressManagerProps)
     } finally {
       setLoading(false);
     }
-  };
+  }, [userId]);
+
+  useEffect(() => {
+    loadAddresses();
+  }, [loadAddresses]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

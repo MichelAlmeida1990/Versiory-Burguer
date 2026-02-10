@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Mail, Lock, User } from "lucide-react";
+import { X, Mail, Lock, User, Phone } from "lucide-react";
 import toast from "react-hot-toast";
-import { customerAuth } from "@/lib/customer-auth";
+import { useCustomerAuth } from "@/contexts/customer-auth-context";
 
 interface CustomerAuthModalProps {
   isOpen: boolean;
@@ -12,10 +12,12 @@ interface CustomerAuthModalProps {
 }
 
 export function CustomerAuthModal({ isOpen, onClose, onAuthSuccess }: CustomerAuthModalProps) {
+  const { signIn, signUp } = useCustomerAuth();
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -25,6 +27,7 @@ export function CustomerAuthModal({ isOpen, onClose, onAuthSuccess }: CustomerAu
       setEmail("");
       setPassword("");
       setName("");
+      setPhone("");
     }
   }, [isOpen]);
 
@@ -34,34 +37,30 @@ export function CustomerAuthModal({ isOpen, onClose, onAuthSuccess }: CustomerAu
     setError("");
 
     try {
-      let success = false;
-
       if (isLogin) {
-        // Login do cliente
-        success = await customerAuth.login(email, password);
-        if (!success) {
-          setError("Email ou senha incorretos");
+        // Login do cliente usando Supabase
+        const result = await signIn(email, password);
+
+        if (!result.success) {
+          setError(result.error || "Email ou senha incorretos");
+        } else {
+          toast.success("Login realizado com sucesso!");
+          onAuthSuccess();
+          onClose();
         }
       } else {
-        // Registro do cliente
-        success = await customerAuth.register(email, password, name);
-        if (!success) {
-          setError("Erro ao criar conta. Tente novamente.");
-        }
-      }
+        // Registro do cliente usando Supabase
+        const result = await signUp(email, password, name, phone);
 
-      if (success) {
-        if (!isLogin) {
-          // Registro bem-sucedido - mostrar mensagem e mudar para login
-          toast.success("Conta criada com sucesso! Faça login para continuar.");
+        if (!result.success) {
+          setError(result.error || "Erro ao criar conta. Tente novamente.");
+        } else {
+          toast.success("Conta criada! Faça login para continuar.");
           setIsLogin(true);
           setEmail(email);
           setPassword("");
           setName("");
-        } else {
-          // Login bem-sucedido
-          onAuthSuccess();
-          onClose();
+          setPhone("");
         }
       }
     } catch (error: any) {
@@ -92,22 +91,40 @@ export function CustomerAuthModal({ isOpen, onClose, onAuthSuccess }: CustomerAu
         {/* Form */}
         <form onSubmit={handleAuth} className="p-6 space-y-4">
           {!isLogin && (
-            <div>
-              <label className="block text-sm font-medium text-white/90 mb-2">
-                Nome
-              </label>
-              <div className="relative">
-                <User className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 w-5 h-5" />
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required={!isLogin}
-                  className="w-full pl-10 pr-4 py-3 bg-white/10 border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent text-white placeholder-white/50 backdrop-blur-sm"
-                  placeholder="Seu nome"
-                />
+            <>
+              <div>
+                <label className="block text-sm font-medium text-white/90 mb-2">
+                  Nome
+                </label>
+                <div className="relative">
+                  <User className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 w-5 h-5" />
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required={!isLogin}
+                    className="w-full pl-10 pr-4 py-3 bg-white/10 border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent text-white placeholder-white/50 backdrop-blur-sm"
+                    placeholder="Seu nome"
+                  />
+                </div>
               </div>
-            </div>
+
+              <div>
+                <label className="block text-sm font-medium text-white/90 mb-2">
+                  Telefone (opcional)
+                </label>
+                <div className="relative">
+                  <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 w-5 h-5" />
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full pl-10 pr-4 py-3 bg-white/10 border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent text-white placeholder-white/50 backdrop-blur-sm"
+                    placeholder="(11) 99999-9999"
+                  />
+                </div>
+              </div>
+            </>
           )}
 
           <div>

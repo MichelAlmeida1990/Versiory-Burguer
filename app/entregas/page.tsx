@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { formatDate } from "@/lib/utils";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase-admin";
 import { Package, CheckCircle, Clock, User } from "lucide-react";
 import toast from "react-hot-toast";
 import { MenuNavegacao } from "@/components/navigation/menu-navegacao";
+import { AuthGuard } from "@/components/admin/auth-guard";
 
 interface Pedido {
   id: string;
@@ -39,15 +40,21 @@ export default function EntregasPage() {
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [somAtivado, setSomAtivado] = useState(true);
 
-  useEffect(() => {
-    carregarPedidos();
-    // Atualizar a cada 5 segundos
-    const intervalo = setInterval(carregarPedidos, 5000);
-    return () => clearInterval(intervalo);
+  const tocarSomNotificacao = useCallback(() => {
+    const audio = new Audio("/sounds/notification.mp3");
+    audio.play().catch(() => {
+      // Ignorar erro se nao houver arquivo de som
+    });
   }, []);
 
-  const carregarPedidos = async () => {
+  const carregarPedidos = useCallback(async () => {
     try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        setPedidos([]);
+        return;
+      }
+
       const { data, error } = await supabase
         .from("orders")
         .select(`
@@ -61,6 +68,7 @@ export default function EntregasPage() {
             )
           )
         `)
+        .eq("user_id", user.id)
         .in("status", ["ready", "delivering"])
         .order("created_at", { ascending: true });
 
@@ -76,14 +84,14 @@ export default function EntregasPage() {
       console.error("Erro ao carregar pedidos:", error);
       toast.error("Erro ao carregar pedidos de entrega");
     }
-  };
+  }, [pedidos.length, somAtivado, tocarSomNotificacao]);
 
-  const tocarSomNotificacao = () => {
-    const audio = new Audio("/sounds/notification.mp3");
-    audio.play().catch(() => {
-      // Ignorar erro se não houver arquivo de som
-    });
-  };
+  useEffect(() => {
+    carregarPedidos();
+    // Atualizar a cada 5 segundos
+    const intervalo = setInterval(carregarPedidos, 5000);
+    return () => clearInterval(intervalo);
+  }, [carregarPedidos]);
 
   const atualizarStatus = async (pedidoId: string, novoStatus: string) => {
     try {
@@ -129,21 +137,22 @@ export default function EntregasPage() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      <MenuNavegacao />
-      <div className="max-w-7xl mx-auto p-3 md:p-4">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 md:mb-8">
-          <h1 className="text-2xl md:text-4xl font-bold">Entregas - Pedidos</h1>
-          <label className="flex items-center gap-2 cursor-pointer text-sm md:text-base">
-            <input
-              type="checkbox"
-              checked={somAtivado}
-              onChange={(e) => setSomAtivado(e.target.checked)}
-              className="w-4 h-4 md:w-5 md:h-5"
-            />
-            <span>Som de Notificação</span>
-          </label>
-        </div>
+    <AuthGuard>
+      <div className="min-h-screen bg-black text-white">
+        <MenuNavegacao />
+        <div className="max-w-7xl mx-auto p-3 md:p-4">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 md:mb-8">
+            <h1 className="text-2xl md:text-4xl font-bold">Entregas - Pedidos</h1>
+            <label className="flex items-center gap-2 cursor-pointer text-sm md:text-base">
+              <input
+                type="checkbox"
+                checked={somAtivado}
+                onChange={(e) => setSomAtivado(e.target.checked)}
+                className="w-4 h-4 md:w-5 md:h-5"
+              />
+              <span>Som de Notificação</span>
+            </label>
+          </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
           {pedidos.map((pedido) => (
@@ -275,7 +284,8 @@ export default function EntregasPage() {
             <p className="mt-2">Aguardando pedidos prontos...</p>
           </div>
         )}
+        </div>
       </div>
-    </div>
+    </AuthGuard>
   );
 }

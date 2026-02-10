@@ -1,0 +1,5 @@
+{
+  "/page": "app/page.js",
+  "/cardapio/page": "app/cardapio/page.js",
+  "/carrinho/page": "app/carrinho/page.js"
+}

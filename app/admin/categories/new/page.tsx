@@ -3,7 +3,7 @@
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/layout/header";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase-admin";
 import { ArrowLeft, Save, Upload, X } from "lucide-react";
 import Link from "next/link";
 import toast from "react-hot-toast";
