@@ -7,6 +7,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useCustomerAuth } from "@/contexts/customer-auth-context";
+import { getStoredOrderTokens } from "@/lib/order-tokens";
 
 interface Order {
   id: string;
@@ -26,6 +27,9 @@ export default function PedidosPage() {
   const { user, loading: authLoading } = useCustomerAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  // "token": lista carregada via API com os tokens guardados;
+  // "email": fallback do fluxo antigo (query direta por e-mail).
+  const [trackingMode, setTrackingMode] = useState<"token" | "email" | null>(null);
 
   useEffect(() => {
     if (authLoading) return;
@@ -35,75 +39,16 @@ export default function PedidosPage() {
       return;
     }
 
-    // Inicializar: usar usuário autenticado
-    const init = async () => {
-      const userEmail = user?.email ?? null;
-      await loadOrders(userEmail);
-
-      // Configurar realtime tomando como base o email do usuário (se autenticado)
-      const setupRealtime = (clientEmail?: string) => {
-        const lastOrderEmail = clientEmail ?? localStorage.getItem('lastOrderEmail');
-        console.log("🔧 Cliente: Configurando realtime", { lastOrderEmail, clientEmail });
-
-        const channel = supabase
-          .channel("customer_orders_changes")
-          .on(
-            "postgres_changes" as any,
-            {
-              event: "UPDATE",
-              schema: "public",
-              table: "orders"
-            },
-            (payload) => {
-              console.log("🔄 Cliente: Mudança detectada:", payload);
-
-              // Verificar se é um pedido deste cliente (usar email autenticado quando disponível)
-              const emailToCheck = clientEmail ?? lastOrderEmail;
-
-              if (payload.new && emailToCheck) {
-                console.log("🔍 Cliente: Verificando se é pedido do cliente", {
-                  payloadEmail: payload.new.customer_email,
-                  emailToCheck
-                });
-
-                if (payload.new.customer_email === emailToCheck) {
-                  console.log("✅ Cliente: É pedido do cliente, recarregando...");
-                  loadOrders(clientEmail);
-                } else {
-                  console.log("⏭️ Cliente: Não é pedido do cliente, ignorando");
-                }
-              } else {
-                console.log("🔄 Cliente: Recarregando todos os pedidos (fallback)");
-                loadOrders(clientEmail);
-              }
-            }
-          )
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              console.log("✅ Cliente: Realtime conectado");
-            } else if (status === 'CHANNEL_ERROR') {
-              console.error("❌ Cliente: Erro no realtime");
-            }
-          });
-
-        return () => {
-          console.log("🔧 Cliente: Removendo canal realtime");
-          supabase.removeChannel(channel);
-        };
-      };
-
-      const cleanup = setupRealtime(userEmail ?? undefined);
-
-      // Retornar função de limpeza para useEffect
-      return cleanup;
-    };
-
-    let cleanupFn: void | (() => void);
-    (async () => { cleanupFn = await init(); })();
-
-    return () => {
-      if (typeof cleanupFn === 'function') cleanupFn();
-    };
+    const userEmail = user?.email ?? null;
+    loadOrders(userEmail);
+    // Atualização periódica via API: o Realtime por e-mail não funciona
+    // mais depois do RLS (a chave anon não lê pedidos), então a lista é
+    // recarregada por polling — mesmo padrão da página de detalhe.
+    const interval = setInterval(() => {
+      loadOrders(user?.email ?? null);
+    }, 10000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, user, router]);
 
   // Agora aceita email autenticado opcionalmente (preferência)
@@ -121,6 +66,42 @@ export default function PedidosPage() {
         setLoading(false);
       }, 8000);
 
+      // Caminho 1 — token por pedido (Etapa 1.1): busca cada pedido
+      // guardado neste aparelho via API, com o token. É o único que
+      // funciona depois que o RLS for aplicado.
+      const storedTokens = getStoredOrderTokens();
+      if (storedTokens.length > 0) {
+        setTrackingMode("token");
+        const results = await Promise.all(
+          storedTokens.map(async ({ id, token }) => {
+            try {
+              const response = await fetch(
+                `/api/orders?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`
+              );
+              if (!response.ok) return null;
+              const data = await response.json();
+              if (!data || typeof data !== "object" || data.error || !data.id) return null;
+              return data as Order;
+            } catch {
+              return null;
+            }
+          })
+        );
+        const loaded = results
+          .filter((order): order is Order => order !== null)
+          .sort(
+            (a, b) =>
+              new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          );
+        setOrders(loaded);
+        return;
+      }
+
+      // Caminho 2 — fallback por e-mail (fluxo antigo): só funciona
+      // enquanto o RLS não estiver aplicado; depois dele, a query
+      // direta retorna vazio e a lista passa a mostrar só os pedidos
+      // com token guardado neste aparelho.
+      setTrackingMode("email");
       const lastOrderEmail = userEmail ?? null;
 
       if (!lastOrderEmail) {
@@ -222,6 +203,13 @@ export default function PedidosPage() {
               >
                 Ver Cardápio
               </Link>
+              {trackingMode === "email" && (
+                <p className="text-sm text-gray-500 mt-6 max-w-md mx-auto">
+                  A partir da nova versão, os pedidos feitos neste aparelho são
+                  acompanhados pelo código do pedido — os anteriores continuam
+                  aparecendo aqui pelo e-mail.
+                </p>
+              )}
             </div>
           ) : (
             <div className="space-y-3 md:space-y-4">

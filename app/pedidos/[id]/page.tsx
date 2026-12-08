@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { formatCurrency, formatDate, formatTime, getTimeAgo } from "@/lib/utils";
 import { Clock, CheckCircle, XCircle, Package, ShoppingBag } from "lucide-react";
 import { OrderConfetti } from "@/components/effects/order-confetti";
+import { getOrderToken } from "@/lib/order-tokens";
 
 interface OrderStatusHistory {
   id: string;
@@ -67,8 +68,24 @@ export default function PedidoPage() {
 
   const loadOrder = async () => {
     try {
-      const response = await fetch(`/api/orders?id=${params.id}`);
+      const orderId = String(params.id);
+      // O acompanhamento usa o token guardado no checkout (Etapa 1.1).
+      // Sem ele, a API nova devolve 401; com token inválido, 404.
+      // Na API antiga o parâmetro é ignorado, então o fluxo segue igual.
+      const token = getOrderToken(orderId);
+      const url = token
+        ? `/api/orders?id=${encodeURIComponent(orderId)}&token=${encodeURIComponent(token)}`
+        : `/api/orders?id=${encodeURIComponent(orderId)}`;
+      const response = await fetch(url);
+      if (!response.ok) {
+        setOrder(null);
+        return;
+      }
       const data = await response.json();
+      if (!data || typeof data !== "object" || data.error || !data.id) {
+        setOrder(null);
+        return;
+      }
       setOrder(data);
     } catch (error) {
       console.error("Erro ao carregar pedido:", error);
