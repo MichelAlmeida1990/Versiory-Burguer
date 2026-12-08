@@ -1,84 +1,73 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin } from "@/lib/supabase-server";
+import { requireAdmin } from "@/lib/admin-auth";
+
+const ALLOWED_STATUSES = [
+  "pending",
+  "confirmed",
+  "preparing",
+  "ready",
+  "delivering",
+  "delivered",
+  "cancelled",
+] as const;
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  console.log("=== API SUPABASE PATCH INICIADO ===");
-  
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await request.json();
     const { status } = body;
     const { id: orderId } = await params;
 
-    console.log("=== DADOS RECEBIDOS ===");
-    console.log("orderId:", orderId);
-    console.log("status:", status);
-
     if (!orderId || !status) {
-      console.error("=== DADOS INVÁLIDOS ===");
-      return NextResponse.json(
-        { error: "Dados inválidos" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
     }
 
-    console.log("=== TESTANDO CONEXÃO SUPABASE ===");
-    
-    // Primeiro, testar se consegue conectar
-    const { data: testData, error: testError } = await supabase
-      .from("orders")
-      .select("id")
-      .limit(1);
-
-    if (testError) {
-      console.error("=== ERRO CONEXÃO SUPABASE ===");
-      console.error("Test error:", testError);
-      return NextResponse.json(
-        { error: `Erro conexão Supabase: ${testError.message}` },
-        { status: 500 }
-      );
+    if (
+      !ALLOWED_STATUSES.includes(status as (typeof ALLOWED_STATUSES)[number])
+    ) {
+      return NextResponse.json({ error: "Status inválido" }, { status: 400 });
     }
 
-    console.log("=== CONEXÃO OK, FAZENDO UPDATE ===");
-    
-    // Update simples
-    const { data, error } = await supabase
+    const { data, error } = await supabaseAdmin
       .from("orders")
-      .update({ 
+      .update({
         status,
-        updated_at: new Date().toISOString()
+        updated_at: new Date().toISOString(),
       })
       .eq("id", orderId)
       .select();
 
     if (error) {
-      console.error("=== ERRO UPDATE SUPABASE ===");
-      console.error("Update error:", error);
+      console.error("Erro ao atualizar status do pedido:", orderId, error.message);
       return NextResponse.json(
         { error: `Erro update: ${error.message}` },
         { status: 500 }
       );
     }
 
-    console.log("=== SUCESSO ===");
-    console.log("Data:", data);
+    if (!data || data.length === 0) {
+      return NextResponse.json(
+        { error: "Pedido não encontrado" },
+        { status: 404 }
+      );
+    }
 
-    return NextResponse.json({ 
-      success: true, 
-      data: data?.[0] || null,
-      message: "Status atualizado com sucesso"
+    return NextResponse.json({
+      success: true,
+      data: data[0],
+      message: "Status atualizado com sucesso",
     });
-
   } catch (error: any) {
-    console.error("=== ERRO CATCH ===");
-    console.error("Error:", error);
-    console.error("Error message:", error.message);
+    console.error("Erro ao atualizar status do pedido:", error?.message);
     return NextResponse.json(
       { error: error.message || "Erro desconhecido" },
       { status: 500 }
     );
   }
 }
-

@@ -7,6 +7,7 @@ import { Clock, CheckCircle, Package } from "lucide-react";
 import toast from "react-hot-toast";
 import { MenuNavegacao } from "@/components/navigation/menu-navegacao";
 import { AuthGuard } from "@/components/admin/auth-guard";
+import { getAdminAuthHeaders } from "@/lib/auth-fetch";
 
 interface Order {
   id: string;
@@ -94,7 +95,10 @@ export default function CozinhaPage() {
     try {
       const response = await fetch(`/api/orders/${orderId}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await getAdminAuthHeaders()),
+        },
         body: JSON.stringify({ status: newStatus }),
       });
 
