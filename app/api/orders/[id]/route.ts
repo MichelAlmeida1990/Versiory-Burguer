@@ -1,10 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin } from "@/lib/supabase-server";
+import { requireAdmin } from "@/lib/admin-auth";
+
+const ALLOWED_STATUSES = [
+  "pending",
+  "confirmed",
+  "preparing",
+  "ready",
+  "delivering",
+  "delivered",
+  "cancelled",
+] as const;
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return auth.response;
+
   try {
     const { id: orderId } = await params;
     const body = await request.json();
@@ -19,15 +33,23 @@ export async function PUT(
       status,
     } = body;
 
+    if (
+      status !== undefined &&
+      status !== null &&
+      !ALLOWED_STATUSES.includes(status as (typeof ALLOWED_STATUSES)[number])
+    ) {
+      return NextResponse.json({ error: "Status inválido" }, { status: 400 });
+    }
+
     // Buscar pedido atual para verificar mudança de status
-    const { data: currentOrder } = await supabase
+    const { data: currentOrder } = await supabaseAdmin
       .from("orders")
       .select("status")
       .eq("id", orderId)
       .single();
 
     // Atualizar pedido
-    const { data: updatedOrder, error: updateError } = await supabase
+    const { data: updatedOrder, error: updateError } = await supabaseAdmin
       .from("orders")
       .update({
         customer_name,
@@ -48,7 +70,7 @@ export async function PUT(
 
     // Se o status mudou, registrar no histórico
     if (status && currentOrder && currentOrder.status !== status) {
-      await supabase.from("order_status_history").insert({
+      await supabaseAdmin.from("order_status_history").insert({
         order_id: orderId,
         status,
       });
@@ -68,6 +90,9 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return auth.response;
+
   try {
     const { id: orderId } = await params;
 
@@ -78,10 +103,8 @@ export async function DELETE(
       );
     }
 
-    console.log("Tentando deletar pedido:", orderId);
-
     // Primeiro, verificar se o pedido existe
-    const { data: existingOrder, error: checkError } = await supabase
+    const { data: existingOrder, error: checkError } = await supabaseAdmin
       .from("orders")
       .select("id")
       .eq("id", orderId)
@@ -95,7 +118,7 @@ export async function DELETE(
     }
 
     // Deletar pedido (os order_items serão deletados automaticamente por CASCADE)
-    const { data, error: deleteError } = await supabase
+    const { data, error: deleteError } = await supabaseAdmin
       .from("orders")
       .delete()
       .eq("id", orderId)
@@ -106,17 +129,15 @@ export async function DELETE(
       throw deleteError;
     }
 
-    console.log("Pedido deletado com sucesso:", data);
     return NextResponse.json({ success: true, deleted: data });
   } catch (error: any) {
     console.error("Erro ao deletar pedido:", error);
     return NextResponse.json(
-      { 
+      {
         error: error.message || "Erro ao deletar pedido",
-        details: error.details || error.hint || null
+        details: error.details || error.hint || null,
       },
       { status: 500 }
     );
   }
 }
-
