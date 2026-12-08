@@ -4,7 +4,6 @@ import { supabase } from "@/lib/supabase";
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    console.log("📦 Dados recebidos na API:", JSON.stringify(body, null, 2));
 
     const {
       name,
@@ -98,19 +97,6 @@ export async function POST(request: NextRequest) {
         details: orderError.details,
         hint: orderError.hint,
         code: orderError.code
-      });
-      console.error("❌ Dados enviados:", {
-        customer_name: name || (table_id ? `Mesa ${table_id.substring(0, 4)}` : "Cliente"),
-        customer_phone: phone || null,
-        customer_email: email || null,
-        delivery_address: fullAddress,
-        payment_method: paymentMethod || 'cash',
-        delivery_type: deliveryType || (table_id ? 'table' : 'delivery'),
-        total: total || 0,
-        delivery_fee: delivery_fee || 0,
-        status: "pending",
-        table_id: table_id || null,
-        user_id: userId || null,
       });
       return NextResponse.json(
         {
