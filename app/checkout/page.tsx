@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Header } from "@/components/layout/header";
 import { useCartStore } from "@/store/cart-store";
 import { formatCurrency } from "@/lib/utils";
+import { saveOrderToken } from "@/lib/order-tokens";
 import { useRouter } from "next/navigation";
 import { ShoppingBag } from "lucide-react";
 import toast from "react-hot-toast";
@@ -110,6 +111,19 @@ export default function CheckoutPage() {
 
       if (!result || !result.id) {
         throw new Error("Resposta inválida do servidor");
+      }
+
+      // Guardar o token de acesso ao pedido (devolvido pela API nova em
+      // result.order.access_token). Sem ele, o acompanhamento do pedido
+      // não funciona depois que o RLS for aplicado. Se a API ainda for
+      // a antiga (sem token na resposta), segue sem ele.
+      try {
+        const accessToken = result.order?.access_token;
+        if (typeof accessToken === "string" && accessToken.length > 0) {
+          saveOrderToken(result.id, accessToken);
+        }
+      } catch {
+        // Não bloquear o fluxo se o armazenamento falhar.
       }
 
       // Salvar informações do cliente no localStorage para filtrar pedidos depois
