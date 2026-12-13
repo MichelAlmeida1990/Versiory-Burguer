@@ -120,19 +120,19 @@ export default function CardapioPage() {
   return (
     <div className="min-h-screen bg-white text-gray-900">
       <Header />
-      <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-8 overflow-x-hidden">
+      <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-8">
         <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 sm:mb-6 md:mb-8 text-center text-gray-900">
           Nosso Cardápio
         </h1>
 
-        {/* Categorias - Scroll horizontal no mobile */}
-        <div className="mb-4 sm:mb-6 md:mb-8">
+        {/* Categorias sticky: grudadas abaixo do header ao rolar */}
+        <div className="sticky top-16 sm:top-20 z-30 -mx-3 px-3 sm:-mx-4 sm:px-4 bg-white/95 backdrop-blur py-2 mb-4 sm:mb-6 md:mb-8">
           {/* Mobile: Scroll horizontal */}
           <div className="flex flex-nowrap gap-2 overflow-x-auto pb-2 scrollbar-hide -mx-3 px-3 sm:hidden" style={{ WebkitOverflowScrolling: 'touch' }}>
             <button
               onClick={() => setSelectedCategory(null)}
               className={`flex-shrink-0 px-4 py-2.5 text-sm rounded-lg font-medium transition whitespace-nowrap ${selectedCategory === null
-                ? "bg-primary-yellow text-black shadow-md"
+                ? "bg-red-600 text-white shadow-md"
                 : "bg-gray-200 text-gray-900"
                 }`}
             >
@@ -143,7 +143,7 @@ export default function CardapioPage() {
                 key={category.id}
                 onClick={() => setSelectedCategory(category.id)}
                 className={`flex-shrink-0 px-4 py-2.5 text-sm rounded-lg font-medium transition whitespace-nowrap ${selectedCategory === category.id
-                  ? "bg-primary-yellow text-black shadow-md"
+                  ? "bg-red-600 text-white shadow-md"
                   : "bg-gray-200 text-gray-900"
                   }`}
               >
@@ -156,7 +156,7 @@ export default function CardapioPage() {
             <button
               onClick={() => setSelectedCategory(null)}
               className={`px-4 md:px-6 py-2 text-base rounded-lg font-medium transition ${selectedCategory === null
-                ? "bg-primary-yellow text-black shadow-md"
+                ? "bg-red-600 text-white shadow-md"
                 : "bg-gray-200 hover:bg-gray-300 text-gray-900"
                 }`}
             >
@@ -167,7 +167,7 @@ export default function CardapioPage() {
                 key={category.id}
                 onClick={() => setSelectedCategory(category.id)}
                 className={`px-4 md:px-6 py-2 text-base rounded-lg font-medium transition ${selectedCategory === category.id
-                  ? "bg-primary-yellow text-black shadow-md"
+                  ? "bg-red-600 text-white shadow-md"
                   : "bg-gray-200 hover:bg-gray-300 text-gray-900"
                   }`}
               >

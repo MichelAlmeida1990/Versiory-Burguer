@@ -90,10 +90,15 @@ export default function CheckoutPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...formData,
+          // Só ids e quantidades: preço/total/taxa/desconto são
+          // recalculados no servidor a partir do catálogo.
           items: items.map(item => ({
             product_id: item.product.id,
             quantity: item.quantity,
-            price: item.product.price,
+            options: (item.selectedOptions || []).map(opt => ({
+              option_id: opt.option_id,
+              option_value_id: opt.option_value_id,
+            })),
             observation: item.observations || null,
           })),
           total: formData.paymentMethod === "pix" ? total * 0.95 : total,
@@ -160,7 +165,7 @@ export default function CheckoutPage() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-gray-50 text-gray-900">
       <Header />
       <div className="container mx-auto px-4 py-6 md:py-8">
         <h1 className="text-3xl md:text-4xl font-bold mb-6 md:mb-8">Finalizar Pedido</h1>
@@ -169,7 +174,7 @@ export default function CheckoutPage() {
           {/* Formulário */}
           <div className="lg:col-span-2 space-y-6">
             {/* Tipo de Entrega */}
-            <div className="bg-gray-900 rounded-lg p-4 md:p-6">
+            <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-4 md:p-6">
               <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">
                 {tableId ? "Sua Localização" : "Tipo de Entrega"}
               </h2>
@@ -180,7 +185,7 @@ export default function CheckoutPage() {
                   </div>
                   <div>
                     <p className="font-bold">Mesa Identificada</p>
-                    <p className="text-sm text-gray-400">Seu pedido será entregue diretamente na sua mesa.</p>
+                    <p className="text-sm text-gray-600">Seu pedido será entregue diretamente na sua mesa.</p>
                   </div>
                 </div>
               ) : (
@@ -214,7 +219,7 @@ export default function CheckoutPage() {
             </div>
 
             {/* Dados Pessoais */}
-            <div className="bg-gray-900 rounded-lg p-4 md:p-6">
+            <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-4 md:p-6">
               <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">Dados Pessoais</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4">
                 <div>
@@ -228,7 +233,7 @@ export default function CheckoutPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, name: e.target.value })
                     }
-                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 focus:outline-none focus:border-primary-yellow"
+                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                   />
                 </div>
                 <div>
@@ -243,7 +248,7 @@ export default function CheckoutPage() {
                       setFormData({ ...formData, phone: e.target.value })
                     }
                     placeholder="(00) 00000-0000"
-                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 focus:outline-none focus:border-primary-yellow"
+                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                   />
                 </div>
                 <div className="md:col-span-2">
@@ -257,7 +262,7 @@ export default function CheckoutPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, email: e.target.value })
                     }
-                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 focus:outline-none focus:border-primary-yellow"
+                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                     placeholder="seu@email.com"
                   />
                   <p className="text-xs text-gray-500 mt-1">
@@ -269,7 +274,7 @@ export default function CheckoutPage() {
 
             {/* Endereço (se delivery) */}
             {formData.deliveryType === "delivery" && (
-              <div className="bg-gray-900 rounded-lg p-4 md:p-6">
+              <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-4 md:p-6">
                 <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">Endereço de Entrega</h2>
                 <div className="space-y-3 md:space-y-4">
                   <div>
@@ -284,7 +289,7 @@ export default function CheckoutPage() {
                         setFormData({ ...formData, zipCode: e.target.value })
                       }
                       placeholder="00000-000"
-                      className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 focus:outline-none focus:border-primary-yellow"
+                      className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                     />
                   </div>
                   <div>
@@ -299,7 +304,7 @@ export default function CheckoutPage() {
                         setFormData({ ...formData, address: e.target.value })
                       }
                       placeholder="Rua, Avenida, etc"
-                      className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 focus:outline-none focus:border-primary-yellow"
+                      className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                     />
                   </div>
                   <div className="grid md:grid-cols-2 gap-4">
@@ -314,7 +319,7 @@ export default function CheckoutPage() {
                           setFormData({ ...formData, complement: e.target.value })
                         }
                         placeholder="Apto, Bloco, etc"
-                        className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 focus:outline-none focus:border-primary-yellow"
+                        className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                       />
                     </div>
                     <div>
@@ -328,7 +333,7 @@ export default function CheckoutPage() {
                         onChange={(e) =>
                           setFormData({ ...formData, neighborhood: e.target.value })
                         }
-                        className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 focus:outline-none focus:border-primary-yellow"
+                        className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                       />
                     </div>
                   </div>
@@ -343,7 +348,7 @@ export default function CheckoutPage() {
                       onChange={(e) =>
                         setFormData({ ...formData, city: e.target.value })
                       }
-                      className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 focus:outline-none focus:border-primary-yellow"
+                      className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                     />
                   </div>
                 </div>
@@ -351,10 +356,10 @@ export default function CheckoutPage() {
             )}
 
             {/* Método de Pagamento */}
-            <div className="bg-gray-900 rounded-lg p-4 md:p-6">
+            <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-4 md:p-6">
               <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">Método de Pagamento</h2>
               <div className="space-y-2 md:space-y-3">
-                <label className="flex items-center p-4 bg-gray-800 rounded-lg cursor-pointer hover:bg-gray-700">
+                <label className="flex items-center p-4 bg-gray-50 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-100">
                   <input
                     type="radio"
                     value="pix"
@@ -366,7 +371,7 @@ export default function CheckoutPage() {
                   />
                   <span className="font-medium">PIX (5% de desconto)</span>
                 </label>
-                <label className="flex items-center p-4 bg-gray-800 rounded-lg cursor-pointer hover:bg-gray-700">
+                <label className="flex items-center p-4 bg-gray-50 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-100">
                   <input
                     type="radio"
                     value="card"
@@ -378,7 +383,7 @@ export default function CheckoutPage() {
                   />
                   <span className="font-medium">Cartão de Crédito/Débito</span>
                 </label>
-                <label className="flex items-center p-4 bg-gray-800 rounded-lg cursor-pointer hover:bg-gray-700">
+                <label className="flex items-center p-4 bg-gray-50 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-100">
                   <input
                     type="radio"
                     value="cash"
@@ -396,30 +401,30 @@ export default function CheckoutPage() {
 
           {/* Resumo */}
           <div className="lg:col-span-1">
-            <div className="bg-gray-900 rounded-lg p-4 md:p-6 lg:sticky lg:top-20 lg:top-24">
+            <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-4 md:p-6 lg:sticky lg:top-20 lg:top-24">
               <h2 className="text-xl md:text-2xl font-bold mb-4 md:mb-6">Resumo</h2>
               <div className="space-y-2 md:space-y-3 mb-4 md:mb-6">
                 {mounted ? (
                   <>
-                    <div className="flex justify-between text-gray-400">
+                    <div className="flex justify-between text-gray-600">
                       <span>Subtotal</span>
                       <span>{formatCurrency(subtotal)}</span>
                     </div>
                     {formData.deliveryType === "delivery" && (
-                      <div className="flex justify-between text-gray-400">
+                      <div className="flex justify-between text-gray-600">
                         <span>Taxa de Entrega</span>
                         <span>{formatCurrency(deliveryFee)}</span>
                       </div>
                     )}
                     {formData.paymentMethod === "pix" && (
-                      <div className="flex justify-between text-green-400">
+                      <div className="flex justify-between text-green-600">
                         <span>Desconto PIX</span>
                         <span>-{formatCurrency(total * 0.05)}</span>
                       </div>
                     )}
-                    <div className="border-t border-gray-700 pt-3 flex justify-between text-xl font-bold">
+                    <div className="border-t border-gray-200 pt-3 flex justify-between text-xl font-bold">
                       <span>Total</span>
-                      <span className="text-primary-yellow">
+                      <span className="text-red-600">
                         {formatCurrency(
                           formData.paymentMethod === "pix" ? total * 0.95 : total
                         )}
@@ -427,7 +432,7 @@ export default function CheckoutPage() {
                     </div>
                   </>
                 ) : (
-                  <div className="flex justify-between text-gray-400">
+                  <div className="flex justify-between text-gray-600">
                     <span>Carregando...</span>
                     <span>R$ 0,00</span>
                   </div>
@@ -436,7 +441,7 @@ export default function CheckoutPage() {
               <button
                 type="button"
                 onClick={() => router.push("/cardapio")}
-                className="w-full bg-gray-800 hover:bg-gray-700 text-white py-3 px-4 rounded-lg font-bold transition flex items-center justify-center gap-2 mb-3 border border-gray-700"
+                className="w-full bg-white hover:bg-gray-100 text-gray-900 py-3 px-4 rounded-lg font-bold transition flex items-center justify-center gap-2 mb-3 border border-gray-300"
               >
                 <ShoppingBag className="w-5 h-5" />
                 Continuar Comprando

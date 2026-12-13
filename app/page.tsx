@@ -191,12 +191,12 @@ export default function Home() {
             </div>
           </ScrollAnimation>
 
-          {/* Categorias */}
-          <ScrollAnimation delay={0.2}>
-            <div className="flex flex-wrap gap-4 mb-12 justify-center">
+          {/* Categorias sticky, mesmos chips do /cardapio */}
+          <div className="sticky top-16 sm:top-20 z-30 -mx-4 px-4 bg-white/95 backdrop-blur py-2 mb-8">
+            <div className="flex flex-nowrap sm:flex-wrap gap-2 sm:gap-4 overflow-x-auto scrollbar-hide sm:justify-center">
               <button
                 onClick={() => setSelectedCategory(null)}
-                className={`px-6 py-3 rounded-lg font-medium transition ${
+                className={`flex-shrink-0 whitespace-nowrap px-4 py-2.5 sm:px-6 sm:py-3 rounded-lg font-medium transition ${
                   selectedCategory === null
                     ? "bg-red-600 text-white"
                     : "bg-gray-100 text-gray-700 hover:bg-gray-200"
@@ -217,7 +217,7 @@ export default function Home() {
                       }
                     }, 100);
                   }}
-                  className={`px-6 py-3 rounded-lg font-medium transition ${
+                  className={`flex-shrink-0 whitespace-nowrap px-4 py-2.5 sm:px-6 sm:py-3 rounded-lg font-medium transition ${
                     selectedCategory === category.id
                       ? "bg-red-600 text-white"
                       : "bg-gray-100 text-gray-700 hover:bg-gray-200"
@@ -227,7 +227,7 @@ export default function Home() {
                 </button>
               ))}
             </div>
-          </ScrollAnimation>
+          </div>
 
           {/* Produtos */}
           <div id="produtos-section">

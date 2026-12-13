@@ -96,17 +96,17 @@ export default function CarrinhoPage() {
 
   if (items.length === 0) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-gray-50 text-gray-900">
         <Header />
         <div className="container mx-auto px-4 py-16 text-center">
           <ShoppingBag className="w-24 h-24 mx-auto mb-4 text-gray-600" />
           <h2 className="text-3xl font-bold mb-4">Seu carrinho está vazio</h2>
-          <p className="text-gray-400 mb-8">
+          <p className="text-gray-600 mb-8">
             Adicione produtos do cardápio para continuar
           </p>
           <Link
             href="/#cardapio"
-            className="inline-block bg-primary-yellow text-black px-8 py-4 rounded-lg text-xl font-bold hover:bg-opacity-90 transition"
+            className="inline-block bg-red-600 hover:bg-red-700 text-white px-8 py-4 rounded-lg text-xl font-bold hover:bg-opacity-90 transition"
           >
             Ver Cardápio
           </Link>
@@ -117,7 +117,7 @@ export default function CarrinhoPage() {
 
   return (
     <>
-      <div className="min-h-screen bg-black text-white overflow-x-hidden w-full">
+      <div className="min-h-screen bg-gray-50 text-gray-900 overflow-x-hidden w-full">
         <Header />
       <div className="w-full max-w-full overflow-x-hidden">
         <div className="container mx-auto px-3 sm:px-4 py-6 sm:py-8 max-w-full">
@@ -133,12 +133,12 @@ export default function CarrinhoPage() {
                 return (
                   <div
                     key={itemKey}
-                    className="bg-gray-900 rounded-lg p-2.5 sm:p-3 md:p-4 w-full max-w-full overflow-hidden"
+                    className="bg-white border border-gray-100 shadow-sm rounded-lg p-2.5 sm:p-3 md:p-4 w-full max-w-full overflow-hidden"
                   >
                     {/* Mobile Layout */}
                     <div className="flex flex-col sm:hidden gap-2.5 w-full">
                       <div className="flex gap-2 items-start w-full min-w-0">
-                        <div className="relative w-16 h-16 sm:w-20 sm:h-20 bg-gray-800 rounded-lg flex-shrink-0">
+                        <div className="relative w-16 h-16 sm:w-20 sm:h-20 bg-gray-100 rounded-lg flex-shrink-0">
                           {item.product.image ? (
                             <Image
                               src={item.product.image}
@@ -152,7 +152,7 @@ export default function CarrinhoPage() {
                                 const parent = target.parentElement;
                                 if (parent && !parent.querySelector('.image-fallback')) {
                                   const fallback = document.createElement('div');
-                                  fallback.className = 'image-fallback w-full h-full flex items-center justify-center bg-gray-800 text-gray-600 text-[10px] font-bold uppercase text-center p-1';
+                                  fallback.className = 'image-fallback w-full h-full flex items-center justify-center bg-gray-100 text-gray-500 text-[10px] font-bold uppercase text-center p-1';
                                   fallback.textContent = 'imagem';
                                   parent.appendChild(fallback);
                                 }
@@ -167,22 +167,22 @@ export default function CarrinhoPage() {
                         <div className="flex-1 min-w-0 overflow-hidden w-full">
                           <h3 className="text-sm sm:text-base font-bold break-words leading-tight mb-1">{item.product.name}</h3>
                           {item.product.description && (
-                            <p className="text-gray-400 text-xs mb-2 line-clamp-2 leading-relaxed">{item.product.description}</p>
+                            <p className="text-gray-600 text-xs mb-2 line-clamp-2 leading-relaxed">{item.product.description}</p>
                           )}
-                          <p className="text-base sm:text-lg font-bold text-primary-yellow break-all mb-1">
+                          <p className="text-base sm:text-lg font-bold text-red-600 break-all mb-1">
                             {formatCurrency(((item as any).calculatedPrice || item.product.price) * item.quantity)}
                           </p>
-                          <p className="text-gray-400 text-xs mb-1.5">
+                          <p className="text-gray-600 text-xs mb-1.5">
                             {formatCurrency((item as any).calculatedPrice || item.product.price)} cada
                           </p>
                           {item.selectedOptions && item.selectedOptions.length > 0 && (
-                            <div className="text-xs text-gray-400 space-y-0.5 mb-1.5 w-full">
+                            <div className="text-xs text-gray-600 space-y-0.5 mb-1.5 w-full">
                               {item.selectedOptions.map((opt, idx) => (
                                 <div key={idx} className="flex items-start gap-1 flex-wrap w-full min-w-0">
                                   <span className="mt-0.5 flex-shrink-0">•</span>
                                   <span className="break-words flex-1 min-w-0">{optionNames[opt.option_value_id] || 'Opção'}</span>
                                   {opt.price_modifier !== 0 && (
-                                    <span className="text-green-400 break-words whitespace-normal text-xs">
+                                    <span className="text-green-600 break-words whitespace-normal text-xs">
                                       ({opt.price_modifier > 0 ? '+' : ''}{formatCurrency(opt.price_modifier)})
                                     </span>
                                   )}
@@ -197,13 +197,13 @@ export default function CarrinhoPage() {
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-gray-800 w-full min-w-0">
-                        <div className="flex items-center gap-0 bg-gray-800 rounded-lg flex-shrink-0">
+                      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-gray-200 w-full min-w-0">
+                        <div className="flex items-center gap-0 bg-gray-100 rounded-lg flex-shrink-0">
                           <button
                             onClick={() =>
                               updateQuantity(item.product.id, item.quantity - 1, item.selectedOptions)
                             }
-                            className="p-2 hover:bg-gray-700 rounded-l-lg active:bg-gray-600 transition-colors"
+                            className="w-11 h-11 grid place-items-center hover:bg-gray-200 rounded-l-lg active:bg-gray-300 transition-colors"
                             aria-label="Diminuir quantidade"
                           >
                             <Minus className="w-3.5 h-3.5" />
@@ -213,7 +213,7 @@ export default function CarrinhoPage() {
                             onClick={() =>
                               updateQuantity(item.product.id, item.quantity + 1, item.selectedOptions)
                             }
-                            className="p-2 hover:bg-gray-700 rounded-r-lg active:bg-gray-600 transition-colors"
+                            className="w-11 h-11 grid place-items-center hover:bg-gray-200 rounded-r-lg active:bg-gray-300 transition-colors"
                             aria-label="Aumentar quantidade"
                           >
                             <Plus className="w-3.5 h-3.5" />
@@ -221,7 +221,7 @@ export default function CarrinhoPage() {
                         </div>
                         <button
                           onClick={() => removeItem(item.product.id, item.selectedOptions)}
-                          className="text-red-400 hover:text-red-300 p-2 active:opacity-70 transition-colors flex-shrink-0"
+                          className="text-red-600 hover:text-red-700 w-11 h-11 grid place-items-center active:opacity-70 transition-colors flex-shrink-0"
                           aria-label="Remover item"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -231,7 +231,7 @@ export default function CarrinhoPage() {
 
                     {/* Desktop/Tablet Layout */}
                     <div className="hidden sm:flex gap-3 md:gap-4">
-                      <div className="relative w-24 h-24 bg-gray-800 rounded-lg flex-shrink-0">
+                      <div className="relative w-24 h-24 bg-gray-100 rounded-lg flex-shrink-0">
                         {item.product.image ? (
                           <Image
                             src={item.product.image}
@@ -245,7 +245,7 @@ export default function CarrinhoPage() {
                               const parent = target.parentElement;
                               if (parent && !parent.querySelector('.image-fallback')) {
                                 const fallback = document.createElement('div');
-                                fallback.className = 'image-fallback w-full h-full flex items-center justify-center bg-gray-800 text-gray-600 text-[10px] font-bold uppercase text-center p-2';
+                                fallback.className = 'image-fallback w-full h-full flex items-center justify-center bg-gray-100 text-gray-500 text-[10px] font-bold uppercase text-center p-2';
                                 fallback.textContent = 'Sem Imagem';
                                 parent.appendChild(fallback);
                               }
@@ -260,19 +260,19 @@ export default function CarrinhoPage() {
                       <div className="flex-1 min-w-0">
                         <h3 className="text-lg sm:text-xl font-bold mb-1 break-words">{item.product.name}</h3>
                         {item.product.description && (
-                          <p className="text-gray-400 text-xs sm:text-sm mb-2 line-clamp-2 leading-relaxed">{item.product.description}</p>
+                          <p className="text-gray-600 text-xs sm:text-sm mb-2 line-clamp-2 leading-relaxed">{item.product.description}</p>
                         )}
-                        <p className="text-gray-400 text-xs sm:text-sm mb-2">
+                        <p className="text-gray-600 text-xs sm:text-sm mb-2">
                           {formatCurrency((item as any).calculatedPrice || item.product.price)} cada
                         </p>
                         {item.selectedOptions && item.selectedOptions.length > 0 && (
-                          <div className="text-xs text-gray-400 mb-2 space-y-1">
+                          <div className="text-xs text-gray-600 mb-2 space-y-1">
                             {item.selectedOptions.map((opt, idx) => (
                               <div key={idx} className="flex items-center gap-1">
                                 <span>•</span>
                                 <span>{optionNames[opt.option_value_id] || 'Opção'}</span>
                                 {opt.price_modifier !== 0 && (
-                                  <span className="text-green-400">
+                                  <span className="text-green-600">
                                     ({opt.price_modifier > 0 ? '+' : ''}{formatCurrency(opt.price_modifier)})
                                   </span>
                                 )}
@@ -286,12 +286,12 @@ export default function CarrinhoPage() {
                           </p>
                         )}
                         <div className="flex items-center gap-2 sm:gap-4 flex-wrap">
-                          <div className="flex items-center gap-2 bg-gray-800 rounded-lg">
+                          <div className="flex items-center gap-2 bg-gray-100 rounded-lg">
                             <button
                               onClick={() =>
                                 updateQuantity(item.product.id, item.quantity - 1, item.selectedOptions)
                               }
-                              className="p-2 hover:bg-gray-700 rounded-l-lg"
+                              className="w-11 h-11 grid place-items-center hover:bg-gray-200 rounded-l-lg"
                             >
                               <Minus className="w-4 h-4" />
                             </button>
@@ -300,21 +300,21 @@ export default function CarrinhoPage() {
                               onClick={() =>
                                 updateQuantity(item.product.id, item.quantity + 1, item.selectedOptions)
                               }
-                              className="p-2 hover:bg-gray-700 rounded-r-lg"
+                              className="w-11 h-11 grid place-items-center hover:bg-gray-200 rounded-r-lg"
                             >
                               <Plus className="w-4 h-4" />
                             </button>
                           </div>
                           <button
                             onClick={() => removeItem(item.product.id, item.selectedOptions)}
-                            className="text-red-400 hover:text-red-300 p-2"
+                            className="text-red-600 hover:text-red-700 w-11 h-11 grid place-items-center"
                           >
                             <Trash2 className="w-5 h-5" />
                           </button>
                         </div>
                       </div>
                       <div className="text-right sm:text-left sm:flex sm:items-center">
-                        <p className="text-lg sm:text-xl font-bold text-primary-yellow">
+                        <p className="text-lg sm:text-xl font-bold text-red-600">
                           {formatCurrency(((item as any).calculatedPrice || item.product.price) * item.quantity)}
                         </p>
                       </div>
@@ -326,7 +326,7 @@ export default function CarrinhoPage() {
 
             {/* Resumo do Pedido */}
             <div className="lg:col-span-1 w-full min-w-0">
-              <div className="bg-gray-900 rounded-lg p-3 sm:p-4 md:p-6 lg:sticky lg:top-24 mb-4 sm:mb-6 lg:mb-0 w-full max-w-full overflow-hidden">
+              <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-3 sm:p-4 md:p-6 lg:sticky lg:top-24 mb-4 sm:mb-6 lg:mb-0 w-full max-w-full overflow-hidden">
                 <h2 className="text-lg sm:text-xl md:text-2xl font-bold mb-3 sm:mb-4 md:mb-6">Resumo do Pedido</h2>
 
                 {/* Cupom */}
@@ -340,7 +340,7 @@ export default function CarrinhoPage() {
                       value={coupon}
                       onChange={(e) => setCoupon(e.target.value)}
                       placeholder="Código do cupom"
-                      className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-lg px-2.5 sm:px-3 md:px-4 py-1.5 sm:py-2 text-sm focus:outline-none focus:border-primary-yellow"
+                      className="flex-1 min-w-0 bg-white border border-gray-300 rounded-lg px-2.5 sm:px-3 md:px-4 py-1.5 sm:py-2 text-sm focus:outline-none focus:border-red-600"
                     />
                     <button
                       onClick={applyCoupon}
@@ -353,23 +353,23 @@ export default function CarrinhoPage() {
 
                 {/* Totais */}
                 <div className="space-y-2 sm:space-y-3 mb-4 sm:mb-6 w-full">
-                  <div className="flex justify-between items-center text-gray-400 text-sm sm:text-base w-full min-w-0">
+                  <div className="flex justify-between items-center text-gray-600 text-sm sm:text-base w-full min-w-0">
                     <span className="flex-shrink-0">Subtotal</span>
                     <span className="text-right break-all ml-2">{formatCurrency(subtotal)}</span>
                   </div>
-                  <div className="flex justify-between items-center text-gray-400 text-sm sm:text-base w-full min-w-0">
+                  <div className="flex justify-between items-center text-gray-600 text-sm sm:text-base w-full min-w-0">
                     <span className="flex-shrink-0">Taxa de Entrega</span>
                     <span className="text-right break-all ml-2">{formatCurrency(deliveryFee)}</span>
                   </div>
                   {discount > 0 && (
-                    <div className="flex justify-between items-center text-green-400 text-sm sm:text-base w-full min-w-0">
+                    <div className="flex justify-between items-center text-green-600 text-sm sm:text-base w-full min-w-0">
                       <span className="flex-shrink-0">Desconto</span>
                       <span className="text-right break-all ml-2">-{formatCurrency(discount)}</span>
                     </div>
                   )}
-                  <div className="border-t border-gray-700 pt-2 sm:pt-3 flex justify-between items-center text-lg sm:text-xl font-bold w-full min-w-0">
+                  <div className="border-t border-gray-200 pt-2 sm:pt-3 flex justify-between items-center text-lg sm:text-xl font-bold w-full min-w-0">
                     <span className="flex-shrink-0">Total</span>
-                    <span className="text-primary-yellow text-right break-all ml-2">
+                    <span className="text-red-600 text-right break-all ml-2">
                       {formatCurrency(total)}
                     </span>
                   </div>
@@ -378,7 +378,7 @@ export default function CarrinhoPage() {
                 <button
                   type="button"
                   onClick={() => router.push("/cardapio")}
-                  className="w-full bg-gray-800 hover:bg-gray-700 text-white py-3 px-4 rounded-lg font-bold transition flex items-center justify-center gap-2 mb-3 border border-gray-700"
+                  className="w-full bg-white hover:bg-gray-100 text-gray-900 py-3 px-4 rounded-lg font-bold transition flex items-center justify-center gap-2 mb-3 border border-gray-300"
                 >
                   <ShoppingBag className="w-5 h-5" />
                   Continuar Comprando
@@ -392,7 +392,7 @@ export default function CarrinhoPage() {
                 
                 {user && (
                   <div className="mt-3 text-center">
-                    <p className="text-sm text-gray-400">
+                    <p className="text-sm text-gray-600">
                       Logado como: {user.email}
                     </p>
                     <button
@@ -400,7 +400,7 @@ export default function CarrinhoPage() {
                         await signOut();
                         toast.success("Logout realizado!");
                       }}
-                      className="text-xs text-gray-500 hover:text-gray-300 underline"
+                      className="text-xs text-gray-500 hover:text-gray-700 underline"
                     >
                       Sair
                     </button>

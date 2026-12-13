@@ -250,7 +250,7 @@ export default function PedidoPage() {
                         </p>
                       )}
                     </div>
-                    <p className="text-primary-yellow font-bold text-sm md:text-base whitespace-nowrap">
+                    <p className="text-red-400 font-bold text-sm md:text-base whitespace-nowrap">
                       {formatCurrency(item.price * item.quantity)}
                     </p>
                   </div>
@@ -280,7 +280,7 @@ export default function PedidoPage() {
                 </div>
                 <div>
                   <p className="text-gray-400 text-xs md:text-sm">Total</p>
-                  <p className="text-xl md:text-2xl font-bold text-primary-yellow">
+                  <p className="text-xl md:text-2xl font-bold text-red-400">
                     {formatCurrency(order.total)}
                   </p>
                 </div>

@@ -14,7 +14,7 @@ const config: Config = {
           azure: "#00afee",
           pink: "#ca00ca",
           brown: "#c2af00",
-          yellow: "#ccff00",
+          yellow: "#f59e0b",
         },
         background: "#000000",
       },

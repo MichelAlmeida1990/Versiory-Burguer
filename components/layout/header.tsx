@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ShoppingCart, Menu, X, User } from "lucide-react";
+import { Menu, X, User } from "lucide-react";
 import { CartButton } from "@/components/cart/cart-button";
 import { useCustomerAuth } from "@/contexts/customer-auth-context";
 
@@ -69,18 +69,12 @@ export function Header() {
 
         {/* Right Side - Cart and Button */}
         <div className="flex items-center space-x-1.5 sm:space-x-2 md:space-x-4 flex-shrink-0">
+          {/* Um único carrinho no header (antes eram dois ícones concorrendo) */}
           <CartButton />
-          <Link
-            href="/carrinho"
-            className="bg-red-600 hover:bg-red-700 text-white px-2 py-1.5 sm:px-3 sm:py-2 md:px-6 md:py-2 rounded-lg font-bold transition flex items-center gap-1 md:gap-2 text-xs sm:text-sm md:text-base"
-          >
-            <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" />
-            <span className="hidden sm:inline">Fazer Pedido</span>
-          </Link>
 
           <Link
             href={user ? "/perfil" : "/login"}
-            className={`hidden md:flex items-center justify-center w-10 h-10 rounded-full border transition ${user
+            className={`hidden md:flex items-center justify-center w-11 h-11 rounded-full border transition ${user
               ? "bg-red-600 text-white border-red-600"
               : "bg-white text-gray-700 border-gray-300 hover:border-red-300 hover:text-red-600"
             }`}
@@ -93,7 +87,7 @@ export function Header() {
           {/* Mobile Menu Button */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden p-2 text-gray-700 hover:text-red-600 flex-shrink-0"
+            className="md:hidden w-11 h-11 grid place-items-center text-gray-700 hover:text-red-600 flex-shrink-0"
             aria-label="Menu"
           >
             {mobileMenuOpen ? (
