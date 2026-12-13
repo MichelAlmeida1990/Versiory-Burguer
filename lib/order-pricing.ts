@@ -1,0 +1,202 @@
+// Precificação de pedidos no servidor.
+//
+// Regra: preço, total, taxa e desconto NUNCA vêm do cliente. O cliente
+// manda apenas product_id, quantity e os ids das opções escolhidas; todo
+// valor monetário é recalculado aqui a partir do catálogo (Supabase).
+// Se o cliente mandar um `total` divergente do recalculado, o pedido é
+// rejeitado (409) em vez de gravado com valor adulterado.
+//
+// Trabalha em centavos (inteiros) para não acumular erro de float.
+
+export const DELIVERY_FEE_CENTS = 500; // R$ 5,00 — regra do servidor
+export const PIX_DISCOUNT_RATE = 0.05; // 5% no Pix — regra do servidor
+export const MAX_QUANTITY_PER_ITEM = 99;
+export const MAX_ITEMS_PER_ORDER = 50;
+
+export interface CatalogProduct {
+  id: string;
+  name: string;
+  price: number; // reais, como vem do banco (DECIMAL)
+  available: boolean | null;
+  track_stock?: boolean | null;
+  stock_quantity?: number | null;
+}
+
+export interface CatalogOptionValue {
+  id: string;
+  option_id: string;
+  name: string;
+  price_modifier: number; // reais
+  available: boolean | null;
+  // product_id da opção dona deste valor (join product_options)
+  product_id: string;
+  option_name?: string;
+}
+
+export interface RequestedItem {
+  product_id?: unknown;
+  quantity?: unknown;
+  options?: unknown; // [{ option_id, option_value_id }] — só ids
+  observation?: unknown;
+}
+
+export interface PricedOption {
+  option_id: string;
+  option_value_id: string;
+  name: string | null;
+  value_name: string;
+  price_modifier: number; // reais
+}
+
+export interface PricedItem {
+  product_id: string;
+  quantity: number;
+  price: number; // unitário final em reais (produto + opções)
+  observations: string | null;
+  options: PricedOption[];
+}
+
+export interface PricedOrder {
+  items: PricedItem[];
+  subtotal: number;
+  deliveryFee: number;
+  discount: number;
+  total: number;
+}
+
+export class PricingError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const toCents = (reais: number) => Math.round(Number(reais) * 100);
+const toReais = (cents: number) => cents / 100;
+
+export function priceOrder(params: {
+  items: RequestedItem[];
+  products: CatalogProduct[];
+  optionValues: CatalogOptionValue[];
+  deliveryType: string;
+  paymentMethod: string;
+  clientTotal?: unknown;
+}): PricedOrder {
+  const { items, products, optionValues, deliveryType, paymentMethod } = params;
+
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new PricingError("Nenhum item no pedido");
+  }
+  if (items.length > MAX_ITEMS_PER_ORDER) {
+    throw new PricingError("Pedido com itens demais");
+  }
+
+  const productById = new Map(products.map((p) => [p.id, p]));
+  const optionValueById = new Map(optionValues.map((o) => [o.id, o]));
+
+  let subtotalCents = 0;
+  const pricedItems: PricedItem[] = [];
+
+  for (const item of items) {
+    const productId = typeof item?.product_id === "string" ? item.product_id : "";
+    const product = productById.get(productId);
+    if (!product) {
+      throw new PricingError("Produto não encontrado no cardápio");
+    }
+    if (product.available === false) {
+      throw new PricingError(`Produto indisponível: ${product.name}`);
+    }
+
+    const quantity = item.quantity;
+    if (
+      typeof quantity !== "number" ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > MAX_QUANTITY_PER_ITEM
+    ) {
+      throw new PricingError(`Quantidade inválida para ${product.name}`);
+    }
+
+    if (
+      product.track_stock &&
+      typeof product.stock_quantity === "number" &&
+      product.stock_quantity < quantity
+    ) {
+      throw new PricingError(`Estoque insuficiente: ${product.name}`, 409);
+    }
+
+    // Opções: só ids são aceitos; o modificador vem do banco e a opção
+    // precisa pertencer a este produto e estar disponível.
+    let unitCents = toCents(product.price);
+    const pricedOptions: PricedOption[] = [];
+    const requestedOptions = Array.isArray(item.options) ? item.options : [];
+    const seenOptionValues = new Set<string>();
+
+    for (const opt of requestedOptions as any[]) {
+      const valueId =
+        typeof opt?.option_value_id === "string" ? opt.option_value_id : "";
+      if (!valueId || seenOptionValues.has(valueId)) continue;
+      seenOptionValues.add(valueId);
+
+      const value = optionValueById.get(valueId);
+      if (!value || value.product_id !== product.id) {
+        throw new PricingError(`Opção inválida para ${product.name}`);
+      }
+      if (value.available === false) {
+        throw new PricingError(`Opção indisponível: ${value.name}`);
+      }
+      unitCents += toCents(value.price_modifier || 0);
+      pricedOptions.push({
+        option_id: value.option_id,
+        option_value_id: value.id,
+        name: value.option_name ?? null,
+        value_name: value.name,
+        price_modifier: toReais(toCents(value.price_modifier || 0)),
+      });
+    }
+
+    if (unitCents < 0) {
+      throw new PricingError(`Preço inválido para ${product.name}`);
+    }
+
+    subtotalCents += unitCents * quantity;
+    pricedItems.push({
+      product_id: product.id,
+      quantity,
+      price: toReais(unitCents),
+      observations:
+        typeof item.observation === "string" && item.observation.trim()
+          ? item.observation.trim().slice(0, 500)
+          : null,
+      options: pricedOptions,
+    });
+  }
+
+  const deliveryFeeCents = deliveryType === "delivery" ? DELIVERY_FEE_CENTS : 0;
+  const grossCents = subtotalCents + deliveryFeeCents;
+  const discountCents =
+    paymentMethod === "pix" ? Math.round(grossCents * PIX_DISCOUNT_RATE) : 0;
+  const totalCents = grossCents - discountCents;
+
+  // Divergência: se o cliente declarou um total, ele precisa bater com o
+  // recalculado (tolerância de 1 centavo por arredondamento de exibição).
+  // Total adulterado (ex.: R$ 0,01 num pedido de R$ 40) é rejeitado.
+  if (params.clientTotal !== undefined && params.clientTotal !== null) {
+    const declared = Number(params.clientTotal);
+    if (!Number.isFinite(declared) || Math.abs(toCents(declared) - totalCents) > 1) {
+      throw new PricingError(
+        "Total divergente do cardápio. Atualize a página e tente novamente.",
+        409
+      );
+    }
+  }
+
+  return {
+    items: pricedItems,
+    subtotal: toReais(subtotalCents),
+    deliveryFee: toReais(deliveryFeeCents),
+    discount: toReais(discountCents),
+    total: toReais(totalCents),
+  };
+}
