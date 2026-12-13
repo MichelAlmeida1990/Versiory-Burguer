@@ -1,4 +1,4 @@
-# 🍽️ Versiory Delivery - Sistema Completo de Pedidos Online
+# 🍽️ Versiory Eats - Sistema Completo de Pedidos Online
 
 Sistema completo de cardápio digital e gestão de pedidos para restaurantes, desenvolvido com Next.js 15, TypeScript, Tailwind CSS e Supabase.
 

@@ -366,7 +366,7 @@ export default function TablesMap() {
 
                         <div id="qr-to-print" className="flex flex-col items-center text-center">
                             <div className="bg-primary-yellow px-4 py-2 rounded-full mb-6 text-sm font-black uppercase tracking-widest text-black">
-                                Versiory Burguer
+                                Versiory Eats
                             </div>
 
                             <h2 className="text-3xl font-black mb-1">MESA {selectedTableForQr.number}</h2>

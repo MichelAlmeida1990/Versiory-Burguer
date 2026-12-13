@@ -18,13 +18,13 @@ export function Header() {
         <Link href="/" className="flex items-center space-x-1.5 sm:space-x-2 md:space-x-3 flex-shrink-0 min-w-0">
           <Image
             src="/images/produtos/logo.jpg"
-            alt="Logo"
+            alt="Versiory Eats"
             width={32}
             height={32}
             className="object-contain sm:w-10 sm:h-10 md:w-[50px] md:h-[50px] flex-shrink-0"
           />
           <span className="text-sm sm:text-lg md:text-2xl font-bold text-red-600 truncate">
-            Versiory Delivery
+            Versiory Eats
           </span>
         </Link>
 
