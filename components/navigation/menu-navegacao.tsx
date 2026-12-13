@@ -56,7 +56,7 @@ export function MenuNavegacao() {
             <div className="w-8 h-8 bg-red-600 rounded-lg flex items-center justify-center">
               <span className="text-white font-bold text-lg">R</span>
             </div>
-            <span className="text-white font-bold text-lg">Versiory Burguer</span>
+            <span className="text-white font-bold text-lg">Versiory Eats</span>
           </div>
 
           {/* Menu Desktop */}

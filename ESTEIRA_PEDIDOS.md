@@ -1,4 +1,4 @@
-# 🍔 Esteira de Pedidos - Versiory Burguer
+# 🍔 Esteira de Pedidos - Versiory Eats
 
 ## 📋 Descrição do Sistema
 

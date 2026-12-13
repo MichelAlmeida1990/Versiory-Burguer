@@ -120,7 +120,7 @@ export default function Home() {
         
         <div className="relative z-10 text-center px-4 sm:px-6 max-w-4xl mx-auto">
           <AnimatedTitle 
-            text="Versiory Delivery"
+            text="Versiory Eats"
             className="text-3xl xs:text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold mb-3 sm:mb-4 md:mb-6 text-white"
           />
           

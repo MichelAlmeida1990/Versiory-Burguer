@@ -6,7 +6,7 @@ import { AdminFloatingButton } from "@/components/layout/admin-floating-button";
 import { CartBar } from "@/components/cart/cart-bar";
 
 export const metadata: Metadata = {
-  title: "Versiory Delivery - Sistema de Pedidos Online",
+  title: "Versiory Eats - Sistema de Pedidos Online",
   description: "O sistema que sua empresa merece. Conquistando empreendedores pela facilidade, eficiência e resultados.",
 };
 
