@@ -37,7 +37,8 @@ export function CartButton() {
     <>
       <button
         onClick={handleCartClick}
-        className="relative inline-flex items-center justify-center p-2 hover:bg-gray-100 rounded-lg transition"
+        className="relative inline-flex items-center justify-center w-11 h-11 hover:bg-gray-100 rounded-lg transition"
+        aria-label="Abrir sacola"
       >
         <ShoppingCart className="w-6 h-6 text-gray-700" />
         {mounted && itemCount > 0 && (

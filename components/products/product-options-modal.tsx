@@ -450,7 +450,7 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
                                 {value.price_modifier !== 0 && (
                                   <span
                                     className={`font-semibold text-sm md:text-base flex-shrink-0 ml-2 ${
-                                      value.price_modifier > 0 ? "text-green-600" : "text-red-600"
+                                      value.price_modifier > 0 ? "text-red-600" : "text-green-600"
                                     }`}
                                   >
                                     {value.price_modifier > 0 ? "+" : ""}
@@ -485,7 +485,7 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
                                   {value.price_modifier !== 0 && (
                                     <span
                                       className={`font-semibold text-sm md:text-base flex-shrink-0 ml-2 ${
-                                        value.price_modifier > 0 ? "text-green-600" : "text-red-600"
+                                        value.price_modifier > 0 ? "text-red-600" : "text-green-600"
                                       }`}
                                     >
                                       {value.price_modifier > 0 ? "+" : ""}

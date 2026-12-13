@@ -104,7 +104,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
             onClick={handleAddClick}
-            className="absolute bottom-1 right-1 bg-yellow-400 hover:bg-yellow-500 w-9 h-9 rounded-full flex items-center justify-center shadow-lg z-10"
+            className="absolute bottom-1 right-1 bg-yellow-400 hover:bg-yellow-500 w-11 h-11 rounded-full flex items-center justify-center shadow-lg z-10"
             aria-label="Adicionar ao carrinho"
           >
             <Plus className="w-5 h-5 text-black font-bold" strokeWidth={3} />
@@ -122,9 +122,9 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
             </p>
           </div>
 
-          {/* Preço em verde */}
+          {/* Preço na cor da marca (vermelho), igual nas outras telas */}
           <div className="mt-2">
-            <span className="text-xl font-bold text-green-600">
+            <span className="text-xl font-bold text-red-600">
               {formatCurrency(product.price)}
             </span>
           </div>
@@ -156,7 +156,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
             whileInView={{ scale: 1 }}
             viewport={{ once: true }}
             transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
-            className="absolute top-2 right-2 bg-red-600 text-white px-3 py-1 rounded-full font-bold text-sm shadow-lg"
+            className="absolute top-2 right-2 bg-white text-red-600 px-3 py-1 rounded-full font-bold text-sm shadow-lg"
           >
             {formatCurrency(product.price)}
           </motion.div>
