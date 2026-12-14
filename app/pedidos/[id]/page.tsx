@@ -48,6 +48,10 @@ const statusConfig = {
 export default function PedidoPage() {
   const params = useParams();
   const router = useRouter();
+  const [justPlaced, setJustPlaced] = useState(false);
+  useEffect(() => {
+    setJustPlaced(new URLSearchParams(window.location.search).get("novo") === "1");
+  }, []);
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [showConfetti, setShowConfetti] = useState(false);
@@ -96,8 +100,16 @@ export default function PedidoPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-black text-white flex items-center justify-center">
-        <div className="text-xl">Carregando pedido...</div>
+      <div className="min-h-screen bg-black text-white">
+        <Header />
+        <div className="container mx-auto px-4 py-8" aria-busy="true" aria-label="Carregando pedido">
+          <div className="max-w-3xl mx-auto space-y-4">
+            <div className="skeleton h-9 rounded w-2/3" />
+            <div className="skeleton h-32 rounded-2xl w-full" />
+            <div className="skeleton h-40 rounded-2xl w-full" />
+            <div className="skeleton h-28 rounded-2xl w-full" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -146,6 +158,50 @@ export default function PedidoPage() {
         <div className="container mx-auto px-4 py-4 md:py-8">
           <div className="max-w-3xl mx-auto">
             <h1 className="text-2xl md:text-4xl font-bold mb-4 md:mb-8 animate-fade-in">Acompanhamento do Pedido</h1>
+
+            {justPlaced && order.status !== "cancelled" && (
+              <div className="flex flex-col items-center text-center mb-6 animate-fade-in" role="status">
+                <svg width="84" height="84" viewBox="0 0 84 84" fill="none" aria-hidden="true">
+                  <circle className="check-circle" cx="42" cy="42" r="26" stroke="#22c55e" strokeWidth="4" strokeLinecap="round" transform="rotate(-90 42 42)" />
+                  <path className="check-mark" d="M30 43 L39 52 L55 34" stroke="#22c55e" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <p className="text-xl font-bold text-green-400 mt-2">Pedido enviado!</p>
+                <p className="text-gray-300 text-sm">A loja já recebeu. Acompanhe o andamento abaixo.</p>
+              </div>
+            )}
+
+            {order.status !== "cancelled" && (() => {
+              const steps = [
+                { key: "received", label: "Recebido" },
+                { key: "preparing", label: "Preparando" },
+                { key: "delivering", label: "Saiu" },
+                { key: "delivered", label: "Entregue" },
+              ];
+              const stepIndex =
+                order.status === "delivered" ? 3
+                : order.status === "delivering" ? 2
+                : order.status === "preparing" || order.status === "ready" ? 1
+                : 0;
+              return (
+                <div className="glass glass-hover rounded-2xl p-4 md:p-6 mb-4 md:mb-6 shadow-2xl animate-scale-in" aria-label={`Etapa atual: ${steps[stepIndex].label}`}>
+                  <div className="flex items-start">
+                    {steps.map((step, i) => (
+                      <div key={step.key} className="flex-1 flex flex-col items-center relative">
+                        {i > 0 && (
+                          <div className={`absolute top-4 right-1/2 w-full h-1 -translate-y-1/2 rounded ${i <= stepIndex ? "bg-red-500" : "bg-white/15"}`} aria-hidden="true" />
+                        )}
+                        <div className={`relative z-10 w-8 h-8 rounded-full grid place-items-center text-sm font-bold transition-colors duration-500 ${i < stepIndex ? "bg-red-500 text-white" : i === stepIndex ? "bg-red-600 text-white animate-stepper-pulse" : "bg-white/10 text-gray-400"}`}>
+                          {i < stepIndex ? "✓" : i + 1}
+                        </div>
+                        <span className={`mt-2 text-xs md:text-sm text-center ${i <= stepIndex ? "text-white font-semibold" : "text-gray-400"}`}>
+                          {step.label}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Mensagem de Boas-vindas */}
             {firstName && (

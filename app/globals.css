@@ -207,3 +207,58 @@ a {
   border-color: rgba(255, 255, 255, 0.2);
 }
 
+
+/* Lote 1 de interações (A1–A4): CSS puro, sem lib nova */
+@keyframes badge-bounce {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.45); }
+  65% { transform: scale(0.9); }
+  100% { transform: scale(1); }
+}
+.animate-badge-bounce { animation: badge-bounce 0.45s ease-out; }
+
+@keyframes skeleton-shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #e5e7eb 25%, #f3f4f6 50%, #e5e7eb 75%);
+  background-size: 800px 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes check-circle {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes check-mark {
+  to { stroke-dashoffset: 0; }
+}
+.check-circle {
+  stroke-dasharray: 166;
+  stroke-dashoffset: 166;
+  animation: check-circle 0.5s ease-out forwards;
+}
+.check-mark {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: check-mark 0.35s ease-out 0.4s forwards;
+}
+
+@keyframes stepper-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
+  50% { box-shadow: 0 0 0 7px rgba(220, 38, 38, 0); }
+}
+.animate-stepper-pulse { animation: stepper-pulse 1.6s ease-in-out infinite; }
+
+.press-feedback { transition: transform 0.1s ease-out; }
+.press-feedback:active { transform: scale(0.95); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .check-circle, .check-mark { stroke-dashoffset: 0; }
+}

@@ -9,6 +9,7 @@ import { useCartStore } from "@/store/cart-store";
 import { formatCurrency } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { ProductCard } from "@/components/products/product-card";
+import { MenuSkeleton } from "@/components/ui/menu-skeleton";
 
 export default function CardapioPage() {
   const [categories, setCategories] = useState<Category[]>([]);
@@ -111,8 +112,14 @@ export default function CardapioPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-white text-gray-900 flex items-center justify-center">
-        <div className="text-xl">Carregando cardápio...</div>
+      <div className="min-h-screen bg-white text-gray-900">
+        <Header />
+        <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-8">
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 sm:mb-6 md:mb-8 text-center text-gray-900">
+            Nosso Cardápio
+          </h1>
+          <MenuSkeleton />
+        </div>
       </div>
     );
   }
