@@ -1,184 +1,160 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { priceOrder, PricingError } from "@/lib/order-pricing";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { requireAdmin } from "@/lib/admin-auth";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-
     const {
-      name,
-      phone,
-      email,
-      address,
-      complement,
-      neighborhood,
-      city,
-      zipCode,
-      paymentMethod,
-      deliveryType,
-      items,
-      total,
-      delivery_fee,
-      table_id,
-      userId, // ID do restaurante vindo do front
+      name, phone, email, address, complement, neighborhood, city, zipCode,
+      paymentMethod, deliveryType, items, total, table_id, userId,
     } = body;
 
-    // Validação de itens: apenas se não for abertura de mesa
+    const isTableOpening = Boolean(table_id) && (!items || items.length === 0);
     if ((!items || items.length === 0) && !table_id) {
-      return NextResponse.json(
-        { error: "Nenhum item no pedido" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Nenhum item no pedido" }, { status: 400 });
     }
 
-    let validOrderItems: any[] = [];
+    const effectiveDeliveryType = deliveryType || (table_id ? "table" : "delivery");
+    const effectivePaymentMethod = paymentMethod || "cash";
+    if (!["delivery", "pickup", "table"].includes(effectiveDeliveryType)) {
+      return NextResponse.json({ error: "Tipo de entrega inválido" }, { status: 400 });
+    }
+    if (!["card", "pix", "cash"].includes(effectivePaymentMethod)) {
+      return NextResponse.json({ error: "Forma de pagamento inválida" }, { status: 400 });
+    }
 
-    if (items && items.length > 0) {
-      // Buscar todos os produtos do pedido
-      const productIds = items.map((item: any) => item.product_id).filter(Boolean);
+    // Precificação no servidor: preço/total/taxa/desconto do cliente são
+    // ignorados (total declarado divergente = 409). Só ids e quantidades
+    // são aceitos; valores vêm do catálogo.
+    let priced = { items: [] as any[], subtotal: 0, deliveryFee: 0, discount: 0, total: 0 };
+    if (!isTableOpening) {
+      const productIds = [...new Set((items as any[]).map((i) => i?.product_id).filter((v) => typeof v === "string"))];
+      const { data: products, error: productsError } = await supabase
+        .from("products")
+        .select("id, name, price, available, track_stock, stock_quantity")
+        .in("id", productIds);
+      if (productsError) {
+        console.error("Erro ao buscar produtos:", productsError);
+        return NextResponse.json({ error: "Erro ao buscar informações dos produtos" }, { status: 500 });
+      }
 
-      if (productIds.length > 0) {
-        // Buscar produtos (simples, sem restaurant_id)
-        const { data: products, error: productsError } = await supabase
-          .from("products")
-          .select("id, name, price")
-          .in("id", productIds);
-
-        if (productsError) {
-          console.error("❌ Erro ao buscar produtos:", productsError);
-          return NextResponse.json(
-            { error: "Erro ao buscar informações dos produtos" },
-            { status: 500 }
-          );
+      const optionValueIds = [...new Set((items as any[]).flatMap((i) =>
+        (Array.isArray(i?.options) ? i.options : []).map((o: any) => o?.option_value_id).filter((v: any) => typeof v === "string")))];
+      let optionValues: any[] = [];
+      if (optionValueIds.length > 0) {
+        const { data, error } = await supabase
+          .from("product_option_values")
+          .select("id, option_id, name, price_modifier, available, product_options!inner(product_id, name)")
+          .in("id", optionValueIds);
+        if (error) {
+          console.error("Erro ao buscar opções:", error);
+          return NextResponse.json({ error: "Erro ao buscar informações das opções" }, { status: 500 });
         }
+        optionValues = (data || []).map((v: any) => ({
+          ...v,
+          product_id: v.product_options?.product_id,
+          option_name: v.product_options?.name ?? null,
+        }));
+      }
 
-        if (products && products.length > 0) {
-          const validProductIds = new Set(products.map(p => p.id));
-          validOrderItems = items
-            .filter((item: any) => validProductIds.has(item.product_id))
-            .map((item: any) => ({
-              product_id: item.product_id,
-              quantity: item.quantity,
-              price: item.price,
-              observations: item.observation || null,
-            }));
+      try {
+        priced = priceOrder({
+          items, products: products || [], optionValues,
+          deliveryType: effectiveDeliveryType,
+          paymentMethod: effectivePaymentMethod,
+          clientTotal: total,
+        });
+      } catch (e) {
+        if (e instanceof PricingError) {
+          return NextResponse.json({ error: e.message }, { status: e.status });
         }
+        throw e;
       }
     }
 
-    // Combinar endereço completo
-    const fullAddress = [address, complement, neighborhood, city, zipCode]
-      .filter(Boolean)
-      .join(', ');
+    const fullAddress = [address, complement, neighborhood, city, zipCode].filter(Boolean).join(", ");
 
-    // Criar o pedido
     const { data: order, error: orderError } = await supabase
       .from("orders")
       .insert({
-        customer_name: name || (table_id ? `Mesa ${table_id.substring(0, 4)}` : "Cliente"),
+        customer_name: name || (table_id ? `Mesa ${String(table_id).substring(0, 4)}` : "Cliente"),
         customer_phone: phone || null,
         customer_email: email || null,
         delivery_address: fullAddress,
-        payment_method: paymentMethod || 'cash',
-        delivery_type: deliveryType || (table_id ? 'table' : 'delivery'),
-        total: total || 0,
-        delivery_fee: delivery_fee || 0,
+        payment_method: effectivePaymentMethod,
+        delivery_type: effectiveDeliveryType,
+        total: priced.total,
+        delivery_fee: priced.deliveryFee,
         status: "pending",
         table_id: table_id || null,
-        user_id: userId || null, // Vínculo com o restaurante
+        user_id: userId || null,
       })
       .select()
       .single();
 
     if (orderError) {
-      console.error("❌ Erro ao criar pedido:", orderError);
-      console.error("❌ Detalhes do erro:", {
-        message: orderError.message,
-        details: orderError.details,
-        hint: orderError.hint,
-        code: orderError.code
-      });
+      console.error("Erro ao criar pedido:", orderError);
       return NextResponse.json(
-        {
-          error: "Erro ao criar pedido",
-          details: orderError.message,
-          hint: orderError.hint,
-          code: orderError.code
-        },
+        { error: "Erro ao criar pedido", details: orderError.message, hint: orderError.hint, code: orderError.code },
         { status: 500 }
       );
     }
 
-    // Se houver uma mesa, atualizar o status dela
     if (table_id) {
-      await supabase
-        .from("tables")
-        .update({
-          status: "occupied",
-          current_order_id: order.id
-        })
-        .eq("id", table_id);
+      await supabase.from("tables").update({ status: "occupied", current_order_id: order.id }).eq("id", table_id);
     }
 
-    // Inserir itens se houver
-    if (validOrderItems.length > 0) {
-      const itemsToInsert = validOrderItems.map(item => ({
-        ...item,
-        order_id: order.id
-      }));
-
-      const { error: itemsError } = await supabase
+    if (priced.items.length > 0) {
+      const { data: insertedItems, error: itemsError } = await supabase
         .from("order_items")
-        .insert(itemsToInsert);
+        .insert(priced.items.map((item) => ({
+          order_id: order.id,
+          product_id: item.product_id,
+          quantity: item.quantity,
+          price: item.price,
+          observations: item.observations,
+        })))
+        .select("id, product_id");
 
       if (itemsError) {
-        console.error("❌ Erro ao inserir itens do pedido:", itemsError);
-      }
-
-      // --- LÓGICA DE BAIXA DE ESTOQUE ---
-      for (const item of validOrderItems) {
-        try {
-          // 1. Verificar se o produto rastreia estoque
-          const { data: productData } = await supabase
-            .from("products")
-            .select("track_stock, stock_quantity")
-            .eq("id", item.product_id)
-            .single();
-
-          if (productData?.track_stock) {
-            // 2. Decrementar estoque usando rpc ou update direto (update aqui para simplicidade)
-            const newQuantity = (productData.stock_quantity || 0) - (item.quantity || 0);
-
-            await supabase
-              .from("products")
-              .update({ stock_quantity: Math.max(0, newQuantity) })
-              .eq("id", item.product_id);
-
-            console.log(`📦 Estoque atualizado para o produto ${item.product_id}: ${newQuantity}`);
-          }
-        } catch (stockError) {
-          console.error("❌ Erro ao atualizar estoque do produto:", item.product_id, stockError);
+        console.error("Erro ao inserir itens do pedido:", itemsError);
+      } else if (insertedItems) {
+        // Opções escolhidas, com modificador do banco (não do cliente)
+        const optionRows = priced.items.flatMap((item, idx) =>
+          item.options.map((opt: any) => ({ order_item_id: insertedItems[idx]?.id, ...opt }))
+        ).filter((r) => r.order_item_id);
+        if (optionRows.length > 0) {
+          const { error: optError } = await supabase.from("order_item_options").insert(optionRows);
+          if (optError) console.error("Erro ao inserir opções do pedido:", optError);
         }
       }
-      // ---------------------------------
+
+      // Baixa de estoque (quantidade já validada na precificação)
+      for (const item of priced.items) {
+        try {
+          const { data: productData } = await supabase
+            .from("products").select("track_stock, stock_quantity").eq("id", item.product_id).single();
+          if (productData?.track_stock) {
+            const newQuantity = Math.max(0, (productData.stock_quantity || 0) - item.quantity);
+            await supabase.from("products").update({ stock_quantity: newQuantity }).eq("id", item.product_id);
+          }
+        } catch (stockError) {
+          console.error("Erro ao atualizar estoque do produto:", item.product_id, stockError);
+        }
+      }
     }
 
-    return NextResponse.json({
-      success: true,
-      id: order.id,
-      order,
-    });
-
+    return NextResponse.json({ success: true, id: order.id, order });
   } catch (error) {
-    console.error("❌ Erro no servidor:", error);
-    return NextResponse.json(
-      { error: "Erro interno do servidor" },
-      { status: 500 }
-    );
+    console.error("Erro no servidor:", error);
+    return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 });
   }
-} export async function GET(request: NextRequest) {
+}
+
+export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
