@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import { MenuNavegacao } from "@/components/navigation/menu-navegacao";
 import { AuthGuard } from "@/components/admin/auth-guard";
 import { getAdminAuthHeaders } from "@/lib/auth-fetch";
+import { WhatsAppStatusButton } from "@/components/admin/whatsapp-status-button";
 
 interface Pedido {
   id: string;
@@ -15,6 +16,7 @@ interface Pedido {
   created_at: string;
   customer_name: string;
   customer_phone: string;
+  access_token?: string | null;
   delivery_address?: string;
   delivery_type: string;
   order_items: Array<{
@@ -257,7 +259,9 @@ export default function EntregasPage() {
               </div>
 
               {/* Botões de Ação */}
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2">
+                <WhatsAppStatusButton order={pedido} className="w-full" />
+                <div className="flex gap-2">
                 {pedido.status === "ready" && (
                   <button
                     onClick={() => atualizarStatus(pedido.id, "delivering")}
@@ -276,6 +280,7 @@ export default function EntregasPage() {
                     Finalizar Entrega
                   </button>
                 )}
+                </div>
               </div>
             </div>
           ))}

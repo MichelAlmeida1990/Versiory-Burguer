@@ -14,6 +14,8 @@ export interface CouponRow {
   starts_at: string | null;
   expires_at: string | null;
   active: boolean | null;
+  /** Cupom de recompra: só este telefone (dígitos) pode usar. */
+  bound_phone?: string | null;
 }
 
 export class CouponError extends Error {
@@ -40,6 +42,8 @@ export function couponDiscountCents(params: {
   coupon: CouponRow | null;
   subtotalCents: number;
   usesByPhone: number;
+  /** Telefone de quem está usando (dígitos), p/ cupom vinculado. */
+  phone?: string;
   now?: Date;
 }): number {
   const { coupon, subtotalCents, usesByPhone } = params;
@@ -47,6 +51,15 @@ export function couponDiscountCents(params: {
 
   if (!coupon || coupon.active === false) {
     throw new CouponError("Cupom inválido");
+  }
+  if (coupon.bound_phone) {
+    const phone = normalizePhone(params.phone);
+    if (!phone) {
+      throw new CouponError("Informe seu telefone para usar este cupom");
+    }
+    if (phone !== normalizePhone(coupon.bound_phone)) {
+      throw new CouponError("Este cupom é pessoal e não vale para este telefone");
+    }
   }
   if (coupon.starts_at && new Date(coupon.starts_at) > now) {
     throw new CouponError("Este cupom ainda não está valendo");

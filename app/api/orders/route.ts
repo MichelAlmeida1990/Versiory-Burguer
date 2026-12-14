@@ -8,6 +8,29 @@ import {
   registerCouponRedemption,
   resolveCouponDiscount,
 } from "@/lib/coupon-server";
+import {
+  ensureRepurchaseCoupon,
+  fetchOrderReview,
+  fetchRetentionSettings,
+} from "@/lib/retention-server";
+
+// Enriquece o pedido p/ acompanhamento: WhatsApp da loja, ETA
+// cadastrado, avaliação existente e cupom de recompra (se entregue).
+async function enrichOrder(order: any) {
+  const [settings, review, repurchaseCoupon] = await Promise.all([
+    fetchRetentionSettings(),
+    fetchOrderReview(order.id),
+    ensureRepurchaseCoupon(order),
+  ]);
+  return {
+    ...order,
+    store_whatsapp: settings.whatsappNumber,
+    eta_min_minutes: settings.etaMinMinutes,
+    eta_max_minutes: settings.etaMaxMinutes,
+    review,
+    repurchase_coupon: repurchaseCoupon,
+  };
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -227,6 +250,10 @@ export async function GET(request: NextRequest) {
         products (
           name,
           image
+        ),
+        order_item_options (
+          option_id,
+          option_value_id
         )
       )
     `;
@@ -248,7 +275,7 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      return NextResponse.json(order);
+      return NextResponse.json(await enrichOrder(order));
     }
 
     // 2) Cliente: só com o token do pedido (coluna orders.access_token,
@@ -272,7 +299,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    return NextResponse.json(order);
+    return NextResponse.json(await enrichOrder(order));
   } catch (error) {
     console.error("❌ Erro no servidor (GET orders):", error);
     return NextResponse.json(

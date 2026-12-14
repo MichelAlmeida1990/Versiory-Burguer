@@ -8,12 +8,15 @@ import toast from "react-hot-toast";
 import { MenuNavegacao } from "@/components/navigation/menu-navegacao";
 import { AuthGuard } from "@/components/admin/auth-guard";
 import { getAdminAuthHeaders } from "@/lib/auth-fetch";
+import { WhatsAppStatusButton } from "@/components/admin/whatsapp-status-button";
 
 interface Order {
   id: string;
   status: string;
   created_at: string;
   customer_name: string;
+  customer_phone?: string | null;
+  access_token?: string | null;
   order_items: Array<{
     id: string;
     quantity: number;
@@ -229,7 +232,9 @@ export default function CozinhaPage() {
                 ))}
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2">
+                <WhatsAppStatusButton order={order} className="w-full" />
+                <div className="flex gap-2">
                 {order.status === "pending" && (
                   <button
                     onClick={() => updateStatus(order.id, "preparing")}
@@ -259,6 +264,7 @@ export default function CozinhaPage() {
                     Aguardando Retirada
                   </div>
                 )}
+                </div>
               </div>
             </div>
           ))}

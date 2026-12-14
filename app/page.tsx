@@ -3,7 +3,12 @@
 import { useEffect, useState, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Search, Bike, Store, MessageCircle } from "lucide-react";
+import { Search, Bike, Store, MessageCircle, Star, Clock, RotateCcw, ShoppingBag } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useStoreSettings } from "@/lib/store-settings";
+import { etaLabel } from "@/lib/retention";
+import { buildWhatsAppLink } from "@/lib/whatsapp-notify";
+import { getLastOrder, cartAgeHours, isStaleCart, type LastOrder } from "@/lib/last-order";
 import { Header } from "@/components/layout/header";
 import { Product, Category, supabase } from "@/lib/supabase";
 import { useCartStore } from "@/store/cart-store";
@@ -36,10 +41,26 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [popularIds, setPopularIds] = useState<string[]>([]);
+  const [rating, setRating] = useState<{ average: number | null; count: number }>({ average: null, count: 0 });
+  const [lastOrder, setLastOrder] = useState<LastOrder | null>(null);
+  const [staleCart, setStaleCart] = useState(false);
   const addItem = useCartStore((state) => state.addItem);
+  const cartItems = useCartStore((state) => state.items);
+  const clearCart = useCartStore((state) => state.clearCart);
+  const router = useRouter();
+  const storeSettings = useStoreSettings();
+  const eta = etaLabel(storeSettings.etaMinMinutes, storeSettings.etaMaxMinutes);
+  const storeWhatsApp =
+    buildWhatsAppLink(storeSettings.whatsappNumber, "Olá! Quero fazer um pedido.") ||
+    "https://wa.me/5511959917953";
 
   useEffect(() => {
     loadData();
+    fetch("/api/store/rating")
+      .then((r) => r.json())
+      .then((d) => setRating({ average: d.average ?? null, count: d.count ?? 0 }))
+      .catch(() => {});
+    setLastOrder(getLastOrder());
     fetch("/api/products/popular")
       .then((r) => r.json())
       .then((d) => setPopularIds((d.popular || []).map((x: any) => x.product_id)))
@@ -87,6 +108,31 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    const count = cartItems.reduce((n, i) => n + i.quantity, 0);
+    setStaleCart(isStaleCart(count, cartAgeHours()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const reorder = () => {
+    if (!lastOrder) return;
+    const byId = new Map(products.map((pr) => [pr.id, pr]));
+    const available = lastOrder.items.filter((i) => byId.has(i.product_id));
+    if (available.length === 0) {
+      toast.error("Os itens do último pedido não estão mais no cardápio");
+      return;
+    }
+    clearCart();
+    for (const item of available) {
+      addItem(byId.get(item.product_id)!, item.quantity);
+    }
+    if (available.length < lastOrder.items.length) {
+      toast("Alguns itens saíram do cardápio e ficaram de fora");
+    }
+    toast.success("Sacola recomposta! Confira e finalize.");
+    router.push("/carrinho");
   };
 
   const searching = search.trim().length > 0;
@@ -155,8 +201,21 @@ export default function Home() {
               <Store className="w-5 h-5 text-red-600" />
               Retirada no local
             </span>
+            {eta && (
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="w-5 h-5 text-red-600" />
+                {eta}
+              </span>
+            )}
+            {rating.average !== null && rating.count > 0 && (
+              <span className="inline-flex items-center gap-1.5" aria-label={`Nota ${rating.average} de 5 em ${rating.count} avaliações`}>
+                <Star className="w-5 h-5 text-yellow-500 fill-yellow-500" />
+                {rating.average.toFixed(1).replace(".", ",")}
+                <span className="text-gray-500">({rating.count})</span>
+              </span>
+            )}
             <a
-              href="https://wa.me/5511959917953"
+              href={storeWhatsApp}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 font-medium text-green-700 hover:text-green-800 min-h-[44px]"
@@ -165,6 +224,45 @@ export default function Home() {
               Falar com a loja
             </a>
           </div>
+
+          {staleCart && cartItems.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-yellow-300 bg-yellow-50 px-4 py-3" role="status">
+              <ShoppingBag className="w-5 h-5 text-yellow-700" />
+              <p className="text-sm text-yellow-900 flex-1 min-w-48">
+                Você deixou itens na sacola. Quer continuar de onde parou?
+              </p>
+              <button
+                onClick={() => router.push("/carrinho")}
+                className="min-h-[44px] px-4 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-black text-sm font-bold transition"
+              >
+                Ver sacola
+              </button>
+              <button
+                onClick={() => { clearCart(); setStaleCart(false); }}
+                className="min-h-[44px] px-3 text-sm font-medium text-yellow-900 underline"
+              >
+                Esvaziar
+              </button>
+            </div>
+          )}
+
+          {lastOrder && !searching && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3">
+              <RotateCcw className="w-5 h-5 text-red-600" />
+              <div className="flex-1 min-w-48">
+                <p className="font-bold text-gray-900 text-sm sm:text-base">Peça de novo</p>
+                <p className="text-sm text-gray-600 truncate">
+                  {lastOrder.items.map((i) => `${i.quantity}x ${i.name}`).join(", ")}
+                </p>
+              </div>
+              <button
+                onClick={reorder}
+                className="min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold transition"
+              >
+                Repetir pedido
+              </button>
+            </div>
+          )}
 
           <DeliveryToggle className="mt-3 max-w-sm" />
 
@@ -292,7 +390,7 @@ export default function Home() {
               Pagamento na entrega: Pix, cartão ou dinheiro.
             </p>
             <a
-              href="https://wa.me/5511959917953"
+              href={storeWhatsApp}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 text-sm font-medium text-green-700 hover:text-green-800 mt-2 min-h-[44px]"

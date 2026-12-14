@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { requireAdmin } from "@/lib/admin-auth";
+import { ensureRepurchaseCoupon } from "@/lib/retention-server";
 
 const ALLOWED_STATUSES = [
   "pending",
@@ -58,9 +59,17 @@ export async function PATCH(
       );
     }
 
+    // Entregou: gera o cupom de recompra (se ligado no admin).
+    // Best-effort — nunca derruba a mudança de status.
+    let repurchaseCoupon = null;
+    if (status === "delivered") {
+      repurchaseCoupon = await ensureRepurchaseCoupon(data[0]);
+    }
+
     return NextResponse.json({
       success: true,
       data: data[0],
+      repurchase_coupon: repurchaseCoupon,
       message: "Status atualizado com sucesso",
     });
   } catch (error: any) {
