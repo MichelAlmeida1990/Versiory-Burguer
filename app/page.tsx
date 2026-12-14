@@ -1,24 +1,36 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { motion } from "framer-motion";
+import Image from "next/image";
+import Link from "next/link";
+import { Search, Bike, Store, MessageCircle } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Product, Category, supabase } from "@/lib/supabase";
 import { useCartStore } from "@/store/cart-store";
 import { formatCurrency } from "@/lib/utils";
+import { DELIVERY_FEE_CENTS } from "@/lib/order-pricing";
 import toast from "react-hot-toast";
-import Link from "next/link";
-import { AnimatedTitle } from "@/components/animations/animated-title";
-import { ScrollAnimation } from "@/components/animations/scroll-animation";
-import { PulseButton } from "@/components/animations/pulse-button";
 import { StaggerGrid } from "@/components/animations/stagger-grid";
 import { StaggerItem } from "@/components/animations/stagger-item";
 import { ProductCard } from "@/components/products/product-card";
 
+// Home = página da loja (delivery), não landing do sistema.
+// A landing B2B vive em /para-restaurantes.
+// Dados exibidos são só os reais: taxa de entrega vem da mesma constante
+// que o servidor cobra (lib/order-pricing). Status/horário/tempo/mínimo
+// entram quando houver dado cadastrado (PRs seguintes) — nada inventado.
+
+function normalize(text: string) {
+  return text
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+}
+
 export default function Home() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const addItem = useCartStore((state) => state.addItem);
 
@@ -28,7 +40,6 @@ export default function Home() {
 
   const loadData = async () => {
     try {
-      // Carregar categorias (simples, sem filtro de restaurante)
       const { data: categoriesData, error: categoriesError } = await supabase
         .from("categories")
         .select("*")
@@ -39,19 +50,16 @@ export default function Home() {
         toast.error("Erro ao carregar categorias");
         return;
       }
-
       if (!categoriesData || categoriesData.length === 0) {
         toast.error("Nenhuma categoria encontrada");
         return;
       }
-
       setCategories(categoriesData);
 
-      // Carregar produtos (simples, sem filtro de restaurante)
       const { data: productsData, error: productsError } = await supabase
         .from("products")
         .select("id, name, description, price, image, category_id, available, has_options, created_at, updated_at")
-        .eq("available", true) // Apenas produtos ativos
+        .eq("available", true)
         .order("name");
 
       if (productsError) {
@@ -59,20 +67,12 @@ export default function Home() {
         toast.error("Erro ao carregar produtos");
         return;
       }
-
       if (!productsData || productsData.length === 0) {
         setProducts([]);
-        setLoading(false);
         return;
       }
-
-      // Verificar produtos e suas categorias
-      const categoryIds = new Set(categoriesData.map(c => c.id));
-      const validProducts = productsData.filter(p => {
-        return p.category_id && categoryIds.has(p.category_id);
-      });
-      
-      setProducts(validProducts);
+      const categoryIds = new Set(categoriesData.map((c) => c.id));
+      setProducts(productsData.filter((p) => p.category_id && categoryIds.has(p.category_id)));
     } catch (error) {
       console.error("Erro ao carregar dados:", error);
       toast.error("Erro ao carregar cardápio");
@@ -81,241 +81,204 @@ export default function Home() {
     }
   };
 
-  // Memoizar produtos filtrados para melhor performance
-  const filteredProducts = useMemo(() => {
-    if (!selectedCategory) {
-      return products;
-    }
-    
-    const filtered = products.filter((p) => {
-      if (!p.category_id) {
-        return false;
-      }
-      
-      // Comparação direta de UUIDs
-      return p.category_id === selectedCategory;
-    });
-    
-    return filtered;
-  }, [products, selectedCategory]);
+  const searching = search.trim().length > 0;
+  const searchResults = useMemo(() => {
+    if (!searching) return [];
+    const term = normalize(search.trim());
+    return products.filter(
+      (p) =>
+        normalize(p.name).includes(term) ||
+        normalize(p.description || "").includes(term)
+    );
+  }, [products, search, searching]);
 
   const handleAddToCart = (product: Product, selectedOptions?: any[], totalPrice?: number) => {
     addItem(product, 1, undefined, selectedOptions, totalPrice);
     toast.success(`${product.name} adicionado ao carrinho!`);
   };
 
+  const scrollToCategory = (categoryId: string) => {
+    document
+      .getElementById(`categoria-${categoryId}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <div className="min-h-screen bg-white">
       <Header />
-      
-      {/* Hero Section */}
-      <section id="inicio" className="relative min-h-screen flex items-center justify-center overflow-hidden py-20 sm:py-0 sm:h-screen">
-        <div 
+
+      {/* Capa da loja: faixa, não tela cheia */}
+      <section className="relative h-[180px] sm:h-[280px] overflow-hidden">
+        <div
           className="absolute inset-0 bg-cover bg-center bg-no-repeat"
-          style={{
-            backgroundImage: "url('/images/banners/banner.jpg')"
-          }}
-        ></div>
-        <div className="absolute inset-0 bg-black/50"></div>
-        
-        <div className="relative z-10 text-center px-4 sm:px-6 max-w-4xl mx-auto">
-          <AnimatedTitle 
-            text="Versiory Eats"
-            className="text-3xl xs:text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold mb-3 sm:mb-4 md:mb-6 text-white"
-          />
-          
-          <motion.p
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1, duration: 0.8 }}
-            className="text-lg sm:text-xl md:text-2xl lg:text-3xl mb-4 sm:mb-6 md:mb-8 text-white font-bold drop-shadow-2xl px-2"
-          >
-            O sistema que sua empresa merece
-          </motion.p>
-          
-          <motion.p
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1.2, duration: 0.8 }}
-            className="text-sm sm:text-base md:text-lg lg:text-xl mb-4 sm:mb-6 md:mb-8 text-white font-semibold max-w-3xl mx-auto px-2 drop-shadow-lg leading-relaxed"
-          >
-            Conquistando empreendedores pela facilidade, eficiência e resultados. Cada detalhe do sistema foi pensado para dar mais agilidade ao seu negócio e melhorar a experiência dos seus clientes.
-          </motion.p>
-          
-          <motion.p
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1.4, duration: 0.8 }}
-            className="text-sm sm:text-base md:text-lg lg:text-xl mb-4 sm:mb-6 md:mb-8 text-white font-semibold max-w-3xl mx-auto px-2 drop-shadow-lg leading-relaxed"
-          >
-            A Versiory traz evolução que seu negócio precisa para vender mais, atender melhor e crescer com tecnologia simples e acessível.
-          </motion.p>
-          
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1.4, duration: 0.8 }}
-            className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center items-center"
-          >
-            <PulseButton href="#cardapio">
-              <span className="bg-red-600 hover:bg-red-700 text-white px-5 py-2.5 sm:px-6 sm:py-3 md:px-8 md:py-4 rounded-lg text-sm sm:text-base md:text-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center">
-                Ver Cardápio
-              </span>
-            </PulseButton>
-            <PulseButton href="https://wa.me/5511959917953">
-              <span className="bg-green-500 hover:bg-green-600 text-white px-5 py-2.5 sm:px-6 sm:py-3 md:px-8 md:py-4 rounded-lg text-sm sm:text-base md:text-lg font-bold flex items-center gap-2 w-full sm:w-auto justify-center">
-                Pedir pelo WhatsApp
-              </span>
-            </PulseButton>
-          </motion.div>
-        </div>
+          style={{ backgroundImage: "url('/images/banners/banner.jpg')" }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
       </section>
 
-      {/* Cardápio Section */}
-      <section id="cardapio" className="py-20 px-4 bg-white">
+      {/* Bloco da loja */}
+      <section className="px-4">
         <div className="max-w-7xl mx-auto">
-          <ScrollAnimation>
-            <div className="text-center mb-12">
-              <motion.h2
-                initial={{ backgroundPosition: "0% 50%" }}
-                whileInView={{ backgroundPosition: "100% 50%" }}
-                viewport={{ once: true }}
-                transition={{ duration: 8, repeat: Infinity, ease: "linear" }}
-                className="text-3xl md:text-5xl font-bold mb-4 bg-gradient-to-r from-red-600 via-orange-500 to-red-600 bg-clip-text text-transparent bg-[length:200%_200%]"
-              >
-                Nosso Cardápio
-              </motion.h2>
-              <p className="text-lg md:text-xl text-gray-600 px-4">
-                Explore nossos pratos deliciosos e faça seu pedido
+          <div className="flex items-end gap-3 sm:gap-4 -mt-10 sm:-mt-14 relative z-10">
+            <Image
+              src="/images/produtos/logo.jpg"
+              alt="Versiory Eats"
+              width={88}
+              height={88}
+              className="w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] rounded-2xl object-contain bg-white shadow-lg ring-1 ring-black/5"
+            />
+            <div className="pb-1 min-w-0">
+              <h1 className="text-2xl sm:text-4xl font-bold text-gray-900 truncate">
+                Versiory Eats
+              </h1>
+              <p className="text-sm sm:text-base text-gray-600">
+                Hambúrgueres artesanais e muito mais
               </p>
-            </div>
-          </ScrollAnimation>
-
-          {/* Categorias sticky, mesmos chips do /cardapio */}
-          <div className="sticky top-16 sm:top-20 z-30 -mx-4 px-4 bg-white/95 backdrop-blur py-2 mb-8">
-            <div className="flex flex-nowrap sm:flex-wrap gap-2 sm:gap-4 overflow-x-auto scrollbar-hide sm:justify-center">
-              <button
-                onClick={() => setSelectedCategory(null)}
-                className={`flex-shrink-0 whitespace-nowrap px-4 py-2.5 sm:px-6 sm:py-3 rounded-lg font-medium transition ${
-                  selectedCategory === null
-                    ? "bg-red-600 text-white"
-                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                }`}
-              >
-                Todos
-              </button>
-              {categories.map((category) => (
-                <button
-                  key={category.id}
-                  onClick={() => {
-                    setSelectedCategory(category.id);
-                    // Scroll suave para a seção de produtos
-                    setTimeout(() => {
-                      const produtosSection = document.getElementById('produtos-section');
-                      if (produtosSection) {
-                        produtosSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }
-                    }, 100);
-                  }}
-                  className={`flex-shrink-0 whitespace-nowrap px-4 py-2.5 sm:px-6 sm:py-3 rounded-lg font-medium transition ${
-                    selectedCategory === category.id
-                      ? "bg-red-600 text-white"
-                      : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                  }`}
-                >
-                  {category.name}
-                </button>
-              ))}
             </div>
           </div>
 
-          {/* Produtos */}
-          <div id="produtos-section">
-            {loading ? (
-              <div className="text-center py-12">
-                <p className="text-xl text-gray-600">Carregando cardápio...</p>
+          {/* Linha de entrega: só dado real (taxa = constante do servidor) */}
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm sm:text-base text-gray-700">
+            <span className="inline-flex items-center gap-1.5">
+              <Bike className="w-5 h-5 text-red-600" />
+              Entrega {formatCurrency(DELIVERY_FEE_CENTS / 100)}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Store className="w-5 h-5 text-red-600" />
+              Retirada no local
+            </span>
+            <a
+              href="https://wa.me/5511959917953"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-medium text-green-700 hover:text-green-800 min-h-[44px]"
+            >
+              <MessageCircle className="w-5 h-5" />
+              Falar com a loja
+            </a>
+          </div>
+
+          {/* Busca no cardápio */}
+          <div className="relative mt-2">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar no cardápio"
+              aria-label="Buscar no cardápio"
+              className="w-full h-12 rounded-xl border border-gray-200 bg-gray-50 pl-12 pr-4 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-red-600 focus:bg-white"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Cardápio */}
+      <section id="cardapio" className="px-4 pb-16">
+        <div className="max-w-7xl mx-auto">
+          {!searching && (
+            <div className="sticky top-16 sm:top-20 z-30 -mx-4 px-4 bg-white/95 backdrop-blur py-3">
+              <div className="flex flex-nowrap sm:flex-wrap gap-2 sm:gap-3 overflow-x-auto scrollbar-hide">
+                {categories.map((category) => (
+                  <button
+                    key={category.id}
+                    onClick={() => scrollToCategory(category.id)}
+                    className="flex-shrink-0 whitespace-nowrap min-h-[44px] px-4 sm:px-5 rounded-full font-medium bg-gray-100 text-gray-700 hover:bg-red-600 hover:text-white transition"
+                  >
+                    {category.name}
+                  </button>
+                ))}
               </div>
-            ) : (
-              <>
-                {selectedCategory && (
-                  <div className="mb-6 text-center">
-                    <p className="text-lg text-gray-600">
-                      Mostrando {filteredProducts.length} {filteredProducts.length === 1 ? 'produto' : 'produtos'} em &quot;{categories.find(c => c.id === selectedCategory)?.name || 'Categoria'}&quot;
-                    </p>
-                  </div>
-                )}
-                {filteredProducts.length > 0 ? (
-                  <StaggerGrid key={`grid-${selectedCategory || 'all'}`} className="flex flex-col md:grid md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-                    {filteredProducts.map((product) => (
+            </div>
+          )}
+
+          {loading ? (
+            <div className="text-center py-12">
+              <p className="text-xl text-gray-600">Carregando cardápio...</p>
+            </div>
+          ) : searching ? (
+            <div className="pt-6">
+              <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-4">
+                {searchResults.length}{" "}
+                {searchResults.length === 1 ? "resultado" : "resultados"} para
+                &quot;{search.trim()}&quot;
+              </h2>
+              {searchResults.length > 0 ? (
+                <StaggerGrid className="flex flex-col md:grid md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
+                  {searchResults.map((product) => (
+                    <StaggerItem key={product.id}>
+                      <ProductCard product={product} onAddToCart={handleAddToCart} />
+                    </StaggerItem>
+                  ))}
+                </StaggerGrid>
+              ) : (
+                <div className="text-center py-12 text-gray-400">
+                  <p className="text-xl mb-4">Nada encontrado com esse nome.</p>
+                  <button
+                    onClick={() => setSearch("")}
+                    className="text-red-600 hover:text-red-700 font-medium underline min-h-[44px]"
+                  >
+                    Limpar busca
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            categories.map((category) => {
+              const categoryProducts = products.filter(
+                (p) => p.category_id === category.id
+              );
+              if (categoryProducts.length === 0) return null;
+              return (
+                <div
+                  key={category.id}
+                  id={`categoria-${category.id}`}
+                  className="pt-8 scroll-mt-36 sm:scroll-mt-44"
+                >
+                  <h2 className="text-xl sm:text-3xl font-bold text-gray-900 mb-4">
+                    {category.name}
+                  </h2>
+                  <StaggerGrid className="flex flex-col md:grid md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
+                    {categoryProducts.map((product) => (
                       <StaggerItem key={product.id}>
-                        <ProductCard 
-                          product={product} 
-                          onAddToCart={handleAddToCart}
-                        />
+                        <ProductCard product={product} onAddToCart={handleAddToCart} />
                       </StaggerItem>
                     ))}
                   </StaggerGrid>
-                ) : (
-                  <div className="text-center py-12 text-gray-400">
-                    <p className="text-xl mb-4">Nenhum produto encontrado nesta categoria.</p>
-                    <button
-                      onClick={() => setSelectedCategory(null)}
-                      className="text-red-600 hover:text-red-700 font-medium underline"
-                    >
-                      Ver todos os produtos
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </section>
 
-      {/* CTA Final */}
-      <section className="relative py-32 px-4 overflow-hidden">
-        <div 
-          className="absolute inset-0 bg-cover bg-center bg-no-repeat"
-          style={{
-            backgroundImage: "url('/images/banners/banner.jpg')"
-          }}
-        ></div>
-        <div className="absolute inset-0 bg-black/60"></div>
-        <ScrollAnimation>
-          <div className="relative z-10 max-w-4xl mx-auto text-center">
-            <motion.h2
-              initial={{ rotateX: -90, opacity: 0 }}
-              whileInView={{ rotateX: 0, opacity: 1 }}
-              viewport={{ once: true }}
-              transition={{ duration: 1, type: "spring", stiffness: 80 }}
-              className="text-3xl md:text-5xl font-bold mb-4 md:mb-6 text-white px-4"
+      {/* Rodapé da loja */}
+      <footer className="border-t border-gray-100 bg-gray-50 px-4 py-10 pb-28 sm:pb-10">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <p className="font-bold text-gray-900">Versiory Eats</p>
+            <p className="text-sm text-gray-600 mt-1">
+              Pagamento na entrega: Pix, cartão ou dinheiro.
+            </p>
+            <a
+              href="https://wa.me/5511959917953"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-green-700 hover:text-green-800 mt-2 min-h-[44px]"
             >
-              Pronto para pedir?
-            </motion.h2>
-            <motion.p
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: 0.2, duration: 0.8 }}
-              className="text-lg md:text-xl text-white/90 mb-8 md:mb-10 px-4"
-            >
-              Finalize seu pedido e aproveite nossos deliciosos hambúrguers artesanais
-            </motion.p>
-            <motion.div
-              initial={{ opacity: 0, scale: 0.8 }}
-              whileInView={{ opacity: 1, scale: 1 }}
-              viewport={{ once: true }}
-              transition={{ delay: 0.4, duration: 0.6 }}
-            >
-              <PulseButton href="/carrinho">
-                <span className="bg-red-600 hover:bg-red-700 text-white px-8 py-4 md:px-10 md:py-5 rounded-lg text-lg md:text-xl font-bold inline-block shadow-2xl w-full sm:w-auto">
-                  Ver Carrinho
-                </span>
-              </PulseButton>
-            </motion.div>
+              <MessageCircle className="w-4 h-4" />
+              WhatsApp da loja
+            </a>
           </div>
-        </ScrollAnimation>
-      </section>
+          <p className="text-xs text-gray-500">
+            Powered by{" "}
+            <Link href="/para-restaurantes" className="font-semibold text-red-600 hover:text-red-700">
+              Versiory Eats
+            </Link>{" "}
+            — tenha sua loja online também
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }
