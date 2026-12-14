@@ -14,6 +14,7 @@ import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Cart
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { AuthGuard } from "@/components/admin/auth-guard";
+import { getAdminAuthHeaders } from "@/lib/auth-fetch";
 
 // Componente para evitar erro de hidratação com getTimeAgo
 function TimeAgo({ date }: { date: Date | string }) {
@@ -632,7 +633,10 @@ function AdminContent() {
 
       const response = await fetch(`/api/orders/${orderId}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await getAdminAuthHeaders()),
+        },
         body: JSON.stringify({ status: newStatus }),
       });
 
@@ -690,6 +694,7 @@ function AdminContent() {
 
       const response = await fetch(`/api/orders/${orderId}`, {
         method: "DELETE",
+        headers: { ...(await getAdminAuthHeaders()) },
       });
 
       const result = await response.json();
@@ -744,7 +749,10 @@ function AdminContent() {
     try {
       const response = await fetch(`/api/orders/${orderId}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await getAdminAuthHeaders()),
+        },
         body: JSON.stringify(data),
       });
 

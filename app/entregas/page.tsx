@@ -7,6 +7,7 @@ import { Package, CheckCircle, Clock, User } from "lucide-react";
 import toast from "react-hot-toast";
 import { MenuNavegacao } from "@/components/navigation/menu-navegacao";
 import { AuthGuard } from "@/components/admin/auth-guard";
+import { getAdminAuthHeaders } from "@/lib/auth-fetch";
 
 interface Pedido {
   id: string;
@@ -97,7 +98,10 @@ export default function EntregasPage() {
     try {
       const response = await fetch(`/api/orders/${pedidoId}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await getAdminAuthHeaders()),
+        },
         body: JSON.stringify({ status: novoStatus }),
       });
 

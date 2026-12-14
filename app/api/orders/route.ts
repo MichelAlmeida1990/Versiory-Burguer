@@ -156,6 +156,7 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
+    const token = searchParams.get("token");
 
     if (!id) {
       return NextResponse.json(
@@ -164,28 +165,54 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    console.log(`🔍 Buscando pedido: ${id}`);
-
-    // Buscar pedido com itens e produtos relacionados
-    const { data: order, error: orderError } = await supabase
-      .from("orders")
-      .select(`
+    const orderSelect = `
+      *,
+      order_items (
         *,
-        order_items (
-          *,
-          products (
-            name,
-            image
-          )
+        products (
+          name,
+          image
         )
-      `)
+      )
+    `;
+
+    // 1) Admin (Bearer) lê qualquer pedido.
+    const auth = await requireAdmin(request);
+    if (auth.ok) {
+      const { data: order, error: orderError } = await supabaseAdmin
+        .from("orders")
+        .select(orderSelect)
+        .eq("id", id)
+        .single();
+
+      if (orderError) {
+        console.error("❌ Erro ao buscar pedido:", orderError);
+        return NextResponse.json(
+          { error: "Pedido não encontrado", details: orderError.message },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json(order);
+    }
+
+    // 2) Cliente: só com o token do pedido (coluna orders.access_token,
+    // criada na Etapa 1.1). Sem token -> 401; token inválido -> 404,
+    // sem vazar se o pedido existe.
+    if (!token) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { data: order, error: orderError } = await supabaseAdmin
+      .from("orders")
+      .select(orderSelect)
       .eq("id", id)
+      .eq("access_token", token)
       .single();
 
     if (orderError) {
-      console.error("❌ Erro ao buscar pedido:", orderError);
       return NextResponse.json(
-        { error: "Pedido não encontrado", details: orderError.message },
+        { error: "Pedido não encontrado" },
         { status: 404 }
       );
     }
