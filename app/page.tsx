@@ -181,7 +181,7 @@ export default function Home() {
               height={88}
               className="w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] rounded-2xl object-contain bg-white shadow-lg ring-1 ring-black/5"
             />
-            <div className="pb-1 min-w-0">
+            <div className="min-w-0 rounded-2xl bg-white/95 px-4 py-2 shadow-lg ring-1 ring-black/5 backdrop-blur">
               <h1 className="text-2xl sm:text-4xl font-bold text-gray-900 truncate">
                 Versiory Eats
               </h1>
