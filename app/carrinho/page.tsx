@@ -12,14 +12,19 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { CustomerAuthModal } from "@/components/auth/customer-auth-modal";
 import { useCustomerAuth } from "@/contexts/customer-auth-context";
+import { DeliveryToggle } from "@/components/cart/delivery-toggle";
+import { FreeShippingBar } from "@/components/cart/free-shipping-bar";
+import { useStoreSettings } from "@/lib/store-settings";
+import { DELIVERY_FEE_CENTS } from "@/lib/order-pricing";
 
 export default function CarrinhoPage() {
   const router = useRouter();
-  const { items, updateQuantity, removeItem, getTotal, clearCart } =
+  const { items, updateQuantity, removeItem, getTotal, clearCart, addItem,
+    deliveryType, coupon: appliedCoupon, setCoupon: setAppliedCoupon } =
     useCartStore();
-  const [deliveryFee] = useState(5.0);
-  const [coupon, setCoupon] = useState("");
-  const [discount, setDiscount] = useState(0);
+  const [coupon, setCoupon] = useState(appliedCoupon?.code || "");
+  const [upsell, setUpsell] = useState<any[]>([]);
+  const { freeShippingMin } = useStoreSettings();
   const [optionNames, setOptionNames] = useState<Record<string, string>>({});
   const [showAuthModal, setShowAuthModal] = useState(false);
   const { user, signOut } = useCustomerAuth();
@@ -57,7 +62,30 @@ export default function CarrinhoPage() {
   }, [loadOptionNames]);
 
   const subtotal = getTotal();
+  const freeShipping = deliveryType === "delivery" && !!freeShippingMin && subtotal >= freeShippingMin;
+  const deliveryFee = deliveryType === "delivery" && !freeShipping ? DELIVERY_FEE_CENTS / 100 : 0;
+  const discount = appliedCoupon ? Math.min(appliedCoupon.discount, subtotal) : 0;
   const total = subtotal + deliveryFee - discount;
+
+  // Upsell "peça também": complementos baratos (bebida/sobremesa)
+  // que ainda não estão na sacola, adicionar em 1 toque.
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data: cats } = await supabase.from("categories").select("id, name");
+        const wanted = (cats || []).filter((c: any) =>
+          /bebida|sobremesa|doce|suco|refrigerante/i.test(c.name || "")
+        ).map((c: any) => c.id);
+        if (wanted.length === 0) return;
+        const { data } = await supabase.from("products").select("*")
+          .eq("available", true).in("category_id", wanted)
+          .order("price", { ascending: true }).limit(6);
+        const inCart = new Set(items.map((i) => i.product.id));
+        setUpsell((data || []).filter((pr: any) => !inCart.has(pr.id)).slice(0, 2));
+      } catch {}
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.length]);
 
   const handleCheckout = () => {
     // Verificar se tem itens no carrinho
@@ -84,13 +112,31 @@ export default function CarrinhoPage() {
     }, 1000);
   };
 
-  const applyCoupon = () => {
-    // Lógica de cupom (simplificada)
-    if (coupon.toUpperCase() === "DEMO10") {
-      setDiscount(subtotal * 0.1);
-      toast.success("Cupom aplicado! 10% de desconto");
-    } else if (coupon) {
-      toast.error("Cupom inválido");
+  const applyCoupon = async () => {
+    if (!coupon.trim()) return;
+    try {
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: coupon.trim(),
+          phone: user?.phone || (user as any)?.user_metadata?.phone || "",
+          items: items.map((i) => ({
+            product_id: i.product.id,
+            quantity: i.quantity,
+            options: (i.selectedOptions || []).map((o) => ({
+              option_id: o.option_id, option_value_id: o.option_value_id,
+            })),
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Cupom inválido");
+      setAppliedCoupon({ code: data.code, discount: data.discount });
+      toast.success(`Cupom aplicado! -${formatCurrency(data.discount)}`);
+    } catch (e: any) {
+      setAppliedCoupon(null);
+      toast.error(e.message || "Cupom inválido");
     }
   };
 
@@ -329,6 +375,30 @@ export default function CarrinhoPage() {
               <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-3 sm:p-4 md:p-6 lg:sticky lg:top-24 mb-4 sm:mb-6 lg:mb-0 w-full max-w-full overflow-hidden">
                 <h2 className="text-lg sm:text-xl md:text-2xl font-bold mb-3 sm:mb-4 md:mb-6">Resumo do Pedido</h2>
 
+                <DeliveryToggle className="mb-4" />
+                <div className="mb-4"><FreeShippingBar subtotal={subtotal} /></div>
+
+                {upsell.length > 0 && (
+                  <div className="mb-4 sm:mb-6">
+                    <p className="text-xs sm:text-sm font-medium mb-2">Peça também</p>
+                    <div className="space-y-2">
+                      {upsell.map((pr: any) => (
+                        <div key={pr.id} className="flex items-center gap-2 border border-gray-100 rounded-lg p-2">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold truncate">{pr.name}</p>
+                            <p className="text-sm text-red-600 font-bold">{formatCurrency(pr.price)}</p>
+                          </div>
+                          <button type="button" aria-label={`Adicionar ${pr.name}`}
+                            onClick={() => { addItem(pr, 1); toast.success(`${pr.name} adicionado!`); }}
+                            className="press-feedback min-h-[44px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-bold">
+                            Adicionar
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Cupom */}
                 <div className="mb-4 sm:mb-6">
                   <label className="block text-xs sm:text-sm font-medium mb-2">
@@ -358,8 +428,8 @@ export default function CarrinhoPage() {
                     <span className="text-right break-all ml-2">{formatCurrency(subtotal)}</span>
                   </div>
                   <div className="flex justify-between items-center text-gray-600 text-sm sm:text-base w-full min-w-0">
-                    <span className="flex-shrink-0">Taxa de Entrega</span>
-                    <span className="text-right break-all ml-2">{formatCurrency(deliveryFee)}</span>
+                    <span className="flex-shrink-0">{deliveryType === "pickup" ? "Retirada no local" : "Taxa de Entrega"}</span>
+                    <span className="text-right break-all ml-2">{freeShipping ? "Grátis" : formatCurrency(deliveryFee)}</span>
                   </div>
                   {discount > 0 && (
                     <div className="flex justify-between items-center text-green-600 text-sm sm:text-base w-full min-w-0">

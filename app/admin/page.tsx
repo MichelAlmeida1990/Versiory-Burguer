@@ -15,6 +15,7 @@ import Link from "next/link";
 import toast from "react-hot-toast";
 import { AuthGuard } from "@/components/admin/auth-guard";
 import { getAdminAuthHeaders } from "@/lib/auth-fetch";
+import { PromotionsPanel } from "@/components/admin/promotions-panel";
 
 // Componente para evitar erro de hidratação com getTimeAgo
 function TimeAgo({ date }: { date: Date | string }) {
@@ -35,7 +36,7 @@ function TimeAgo({ date }: { date: Date | string }) {
 function AdminContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "orders" | "categories">("dashboard");
+  const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "orders" | "categories" | "promotions">("dashboard");
   const [orderFilter, setOrderFilter] = useState<"all" | "delivery" | "table">("all");
   const [orderView, setOrderView] = useState<"board" | "history">("board");
   const [products, setProducts] = useState<Product[]>([]);
@@ -829,6 +830,7 @@ function AdminContent() {
             { id: "products", label: "Produtos" },
             { id: "orders", label: "Pedidos" },
             { id: "categories", label: "Categorias" },
+            { id: "promotions", label: "Promoções" },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -1366,6 +1368,8 @@ function AdminContent() {
         )}
 
         {/* Categorias */}
+        {activeTab === "promotions" && <PromotionsPanel />}
+
         {activeTab === "categories" && (
           <div>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4 md:mb-6">

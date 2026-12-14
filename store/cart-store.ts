@@ -6,6 +6,13 @@ import { customerAuth } from '@/lib/customer-auth';
 interface CartStore {
   tableId: string | null;
   setTableId: (id: string | null) => void;
+  // Entrega ou retirada, escolhido desde a home e refletido na
+  // sacola/checkout (servidor confirma a taxa).
+  deliveryType: "delivery" | "pickup";
+  setDeliveryType: (type: "delivery" | "pickup") => void;
+  // Cupom validado no servidor (código + desconto calculado lá).
+  coupon: { code: string; discount: number } | null;
+  setCoupon: (coupon: { code: string; discount: number } | null) => void;
   items: CartItem[];
   addItem: (product: Product, quantity?: number, observations?: string, selectedOptions?: SelectedOption[], totalPrice?: number) => void;
   removeItem: (productId: string, selectedOptions?: SelectedOption[]) => void;
@@ -20,6 +27,10 @@ export const useCartStore = create<CartStore>()(
     (set, get) => ({
       tableId: null,
       setTableId: (id) => set({ tableId: id }),
+      deliveryType: "delivery",
+      setDeliveryType: (type) => set({ deliveryType: type }),
+      coupon: null,
+      setCoupon: (coupon) => set({ coupon }),
       items: [],
       addItem: (product, quantity = 1, observations, selectedOptions, totalPrice) => {
         const items = get().items;
@@ -118,7 +129,7 @@ export const useCartStore = create<CartStore>()(
         }
       },
       clearCart: () => {
-        set({ items: [], tableId: null });
+        set({ items: [], tableId: null, coupon: null });
       },
       getTotal: () => {
         return get().items.reduce((total, item) => {

@@ -2,13 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { priceOrder, PricingError } from "@/lib/order-pricing";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { requireAdmin } from "@/lib/admin-auth";
+import { CouponError } from "@/lib/coupons";
+import {
+  fetchFreeShippingMinCents,
+  registerCouponRedemption,
+  resolveCouponDiscount,
+} from "@/lib/coupon-server";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const {
       name, phone, email, address, complement, neighborhood, city, zipCode,
-      paymentMethod, deliveryType, items, total, table_id, userId,
+      paymentMethod, deliveryType, items, total, table_id, userId, couponCode,
     } = body;
 
     const isTableOpening = Boolean(table_id) && (!items || items.length === 0);
@@ -28,7 +34,8 @@ export async function POST(request: NextRequest) {
     // Precificação no servidor: preço/total/taxa/desconto do cliente são
     // ignorados (total declarado divergente = 409). Só ids e quantidades
     // são aceitos; valores vêm do catálogo.
-    let priced = { items: [] as any[], subtotal: 0, deliveryFee: 0, discount: 0, total: 0 };
+    let priced: any = { items: [], subtotal: 0, deliveryFee: 0, discount: 0, couponDiscount: 0, freeShipping: false, total: 0 };
+    let appliedCoupon: { id: string; code: string; phone: string } | null = null;
     if (!isTableOpening) {
       const productIds = [...new Set((items as any[]).map((i) => i?.product_id).filter((v) => typeof v === "string"))];
       const { data: products, error: productsError } = await supabaseAdmin
@@ -60,14 +67,40 @@ export async function POST(request: NextRequest) {
       }
 
       try {
+        // Cupom e frete grátis: regra conferida no servidor. Primeiro
+        // precifica sem cupom p/ conhecer o subtotal real, valida o
+        // cupom contra ele e reprecifica com o desconto.
+        const freeShippingMinCents = await fetchFreeShippingMinCents();
+        const base = priceOrder({
+          items, products: products || [], optionValues,
+          deliveryType: effectiveDeliveryType,
+          paymentMethod: effectivePaymentMethod,
+          freeShippingMinCents,
+        });
+        let couponDiscountCents = 0;
+        if (couponCode) {
+          const resolved = await resolveCouponDiscount({
+            code: couponCode,
+            phone,
+            subtotalCents: Math.round(base.subtotal * 100),
+          });
+          couponDiscountCents = resolved.discountCents;
+          appliedCoupon = {
+            id: resolved.coupon.id,
+            code: resolved.coupon.code,
+            phone: resolved.phone,
+          };
+        }
         priced = priceOrder({
           items, products: products || [], optionValues,
           deliveryType: effectiveDeliveryType,
           paymentMethod: effectivePaymentMethod,
           clientTotal: total,
+          couponDiscountCents,
+          freeShippingMinCents,
         });
       } catch (e) {
-        if (e instanceof PricingError) {
+        if (e instanceof PricingError || e instanceof CouponError) {
           return NextResponse.json({ error: e.message }, { status: e.status });
         }
         throw e;
@@ -76,23 +109,36 @@ export async function POST(request: NextRequest) {
 
     const fullAddress = [address, complement, neighborhood, city, zipCode].filter(Boolean).join(", ");
 
-    const { data: order, error: orderError } = await supabaseAdmin
+    const orderPayload: any = {
+      customer_name: name || (table_id ? `Mesa ${String(table_id).substring(0, 4)}` : "Cliente"),
+      customer_phone: phone || null,
+      customer_email: email || null,
+      delivery_address: fullAddress,
+      payment_method: effectivePaymentMethod,
+      delivery_type: effectiveDeliveryType,
+      total: priced.total,
+      delivery_fee: priced.deliveryFee,
+      status: "pending",
+      table_id: table_id || null,
+      user_id: userId || null,
+      coupon_code: appliedCoupon?.code || null,
+      discount: priced.discount || 0,
+    };
+    let { data: order, error: orderError } = await supabaseAdmin
       .from("orders")
-      .insert({
-        customer_name: name || (table_id ? `Mesa ${String(table_id).substring(0, 4)}` : "Cliente"),
-        customer_phone: phone || null,
-        customer_email: email || null,
-        delivery_address: fullAddress,
-        payment_method: effectivePaymentMethod,
-        delivery_type: effectiveDeliveryType,
-        total: priced.total,
-        delivery_fee: priced.deliveryFee,
-        status: "pending",
-        table_id: table_id || null,
-        user_id: userId || null,
-      })
+      .insert(orderPayload)
       .select()
       .single();
+    // Migration CONVERSAO_V1 ainda não aplicada: colunas coupon_code/
+    // discount não existem — grava sem elas em vez de quebrar o pedido.
+    if (orderError && /coupon_code|discount/.test(orderError.message || "")) {
+      const { coupon_code, discount, ...legacyPayload } = orderPayload;
+      ({ data: order, error: orderError } = await supabaseAdmin
+        .from("orders")
+        .insert(legacyPayload)
+        .select()
+        .single());
+    }
 
     if (orderError) {
       console.error("Erro ao criar pedido:", orderError);
@@ -100,6 +146,14 @@ export async function POST(request: NextRequest) {
         { error: "Erro ao criar pedido", details: orderError.message, hint: orderError.hint, code: orderError.code },
         { status: 500 }
       );
+    }
+
+    if (appliedCoupon) {
+      await registerCouponRedemption({
+        couponId: appliedCoupon.id,
+        phone: appliedCoupon.phone,
+        orderId: order.id,
+      });
     }
 
     if (table_id) {

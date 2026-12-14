@@ -8,10 +8,16 @@ import { saveOrderToken } from "@/lib/order-tokens";
 import { useRouter } from "next/navigation";
 import { ShoppingBag } from "lucide-react";
 import toast from "react-hot-toast";
+import { DeliveryToggle } from "@/components/cart/delivery-toggle";
+import { FreeShippingBar } from "@/components/cart/free-shipping-bar";
+import { useStoreSettings } from "@/lib/store-settings";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, getTotal, clearCart, tableId } = useCartStore();
+  const { items, getTotal, clearCart, tableId, deliveryType: cartDeliveryType,
+    setDeliveryType: setCartDeliveryType, coupon: appliedCoupon } = useCartStore();
+  const { freeShippingMin } = useStoreSettings();
+  const [cepLoading, setCepLoading] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [deliveryFee] = useState(5.0);
   const [formData, setFormData] = useState({
@@ -24,7 +30,7 @@ export default function CheckoutPage() {
     city: "",
     zipCode: "",
     paymentMethod: "pix" as "card" | "pix" | "cash",
-    deliveryType: tableId ? "table" : "delivery" as any,
+    deliveryType: tableId ? "table" : cartDeliveryType as any,
   });
 
   useEffect(() => {
@@ -36,7 +42,31 @@ export default function CheckoutPage() {
   }, [tableId]);
 
   const subtotal = mounted ? getTotal() : 0;
-  const total = subtotal + (formData.deliveryType === "delivery" ? deliveryFee : 0);
+  const freeShipping = formData.deliveryType === "delivery" && !!freeShippingMin && subtotal >= freeShippingMin;
+  const effectiveFee = formData.deliveryType === "delivery" && !freeShipping ? deliveryFee : 0;
+  const couponDiscount = appliedCoupon ? Math.min(appliedCoupon.discount, subtotal) : 0;
+  const total = subtotal + effectiveFee - couponDiscount;
+
+  // CEP com autopreenchimento (ViaCEP)
+  const handleCepBlur = async () => {
+    const cep = formData.zipCode.replace(/\D/g, "");
+    if (cep.length !== 8) return;
+    setCepLoading(true);
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+      const data = await res.json();
+      if (data.erro) { toast.error("CEP não encontrado"); return; }
+      setFormData((prev) => ({
+        ...prev,
+        address: data.logradouro || prev.address,
+        neighborhood: data.bairro || prev.neighborhood,
+        city: data.localidade || prev.city,
+        complement: prev.complement || data.complemento || "",
+      }));
+    } catch {
+      toast.error("Não foi possível buscar o CEP");
+    } finally { setCepLoading(false); }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,8 +131,8 @@ export default function CheckoutPage() {
             })),
             observation: item.observations || null,
           })),
-          total: formData.paymentMethod === "pix" ? total * 0.95 : total,
-          delivery_fee: formData.deliveryType === "delivery" ? deliveryFee : 0,
+          total: formData.paymentMethod === "pix" ? Math.round(total * 0.95 * 100) / 100 : total,
+          couponCode: appliedCoupon?.code || null,
           table_id: tableId,
           userId: restaurantId, // Enviar o ID do restaurante para a API
         }),
@@ -189,31 +219,11 @@ export default function CheckoutPage() {
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col sm:flex-row gap-3 md:gap-4">
-                  <label className="flex-1">
-                    <input
-                      type="radio"
-                      value="delivery"
-                      checked={formData.deliveryType === "delivery"}
-                      onChange={(e) =>
-                        setFormData({ ...formData, deliveryType: e.target.value as "delivery" | "pickup" })
-                      }
-                      className="mr-2"
-                    />
-                    Entrega
-                  </label>
-                  <label className="flex-1">
-                    <input
-                      type="radio"
-                      value="pickup"
-                      checked={formData.deliveryType === "pickup"}
-                      onChange={(e) =>
-                        setFormData({ ...formData, deliveryType: e.target.value as "delivery" | "pickup" })
-                      }
-                      className="mr-2"
-                    />
-                    Retirada no Balcão
-                  </label>
+                <div onClickCapture={() => setTimeout(() => {
+                  const t = useCartStore.getState().deliveryType;
+                  setFormData((prev) => ({ ...prev, deliveryType: t }));
+                }, 0)}>
+                  <DeliveryToggle className="max-w-md" />
                 </div>
               )}
             </div>
@@ -285,12 +295,17 @@ export default function CheckoutPage() {
                       type="text"
                       required
                       value={formData.zipCode}
-                      onChange={(e) =>
-                        setFormData({ ...formData, zipCode: e.target.value })
-                      }
+                      inputMode="numeric"
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, "").slice(0, 8);
+                        const masked = digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+                        setFormData({ ...formData, zipCode: masked });
+                      }}
+                      onBlur={handleCepBlur}
                       placeholder="00000-000"
                       className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
                     />
+                    {cepLoading && <p className="text-xs text-gray-500 mt-1">Buscando endereço...</p>}
                   </div>
                   <div>
                     <label className="block text-sm font-medium mb-2">
@@ -413,9 +428,16 @@ export default function CheckoutPage() {
                     {formData.deliveryType === "delivery" && (
                       <div className="flex justify-between text-gray-600">
                         <span>Taxa de Entrega</span>
-                        <span>{formatCurrency(deliveryFee)}</span>
+                        <span>{freeShipping ? "Grátis" : formatCurrency(effectiveFee)}</span>
                       </div>
                     )}
+                    {couponDiscount > 0 && (
+                      <div className="flex justify-between text-green-600">
+                        <span>Cupom {appliedCoupon?.code}</span>
+                        <span>-{formatCurrency(couponDiscount)}</span>
+                      </div>
+                    )}
+                    <FreeShippingBar subtotal={subtotal} />
                     {formData.paymentMethod === "pix" && (
                       <div className="flex justify-between text-green-600">
                         <span>Desconto PIX</span>
