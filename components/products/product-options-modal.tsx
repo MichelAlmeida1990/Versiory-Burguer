@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import Image from "next/image";
 import { Product, ProductOption, ProductOptionValue, supabase, SelectedOption } from "@/lib/supabase";
 import { formatCurrency } from "@/lib/utils";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
 interface ProductOptionsModalProps {
   product: Product;
@@ -21,6 +21,7 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string | string[]>>({});
   const [totalPrice, setTotalPrice] = useState(product.price);
   const [mounted, setMounted] = useState(false);
+  const reduceMotion = useReducedMotion();
   const isLoadingRef = useRef(false);
 
   console.log("🔍 Modal renderizado - Product:", product.name, "Options:", options.length);
@@ -255,13 +256,16 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
         >
           <motion.div
             key="modal-content"
-            initial={{ y: 1000, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 1000, opacity: 0 }}
-            transition={{ duration: 0.3, ease: "easeOut" }}
+            initial={reduceMotion ? { opacity: 0 } : { y: "100%" }}
+            animate={reduceMotion ? { opacity: 1 } : { y: 0 }}
+            exit={reduceMotion ? { opacity: 0 } : { y: "100%" }}
+            transition={{ duration: 0.25, ease: [0.32, 0.72, 0, 1] }}
             className="bg-white rounded-t-3xl md:rounded-2xl max-w-4xl w-full max-h-[95vh] md:max-h-[90vh] overflow-hidden shadow-2xl flex flex-col relative z-[10000]"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="md:hidden flex justify-center pt-2.5 pb-1" aria-hidden="true">
+              <div className="w-10 h-1.5 rounded-full bg-gray-300" />
+            </div>
             {/* Header com imagem do produto */}
             <div className="relative bg-gradient-to-br from-gray-50 to-white border-b border-gray-200">
               {/* Mobile Layout - Vertical */}
@@ -382,8 +386,15 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
             {/* Content */}
             <div className="p-4 md:p-6 overflow-y-auto flex-1 scrollbar-hide">
               {loading ? (
-                <div className="text-center py-8">
-                  <p className="text-gray-600">Carregando opções...</p>
+                <div aria-busy="true" aria-label="Carregando opções" className="space-y-5 py-2">
+                  {[0, 1].map((g) => (
+                    <div key={g} className="space-y-2">
+                      <div className="skeleton h-5 rounded w-1/3" />
+                      {[0, 1, 2].map((r) => (
+                        <div key={r} className="skeleton h-14 rounded-lg w-full" />
+                      ))}
+                    </div>
+                  ))}
                 </div>
               ) : options.length === 0 ? (
                 <div className="text-center py-6 md:py-8 space-y-4">
@@ -513,7 +524,7 @@ export function ProductOptionsModal({ product, isOpen, onClose, onConfirm }: Pro
                       <button
                         type="button"
                         onClick={handleConfirm}
-                        className="w-full bg-red-600 hover:bg-red-700 text-white px-6 py-3 md:py-3 rounded-lg font-bold transition shadow-lg hover:shadow-xl text-base md:text-lg"
+                        className="press-feedback w-full bg-red-600 hover:bg-red-700 text-white px-6 py-3 md:py-3 rounded-lg font-bold transition shadow-lg hover:shadow-xl text-base md:text-lg"
                       >
                         Adicionar ao Carrinho
                       </button>

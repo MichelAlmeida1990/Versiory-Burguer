@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import Image from "next/image";
-import { Plus } from "lucide-react";
+import { Plus, Check } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { useCartStore } from "@/store/cart-store";
 import { Product, ProductOption, ProductOptionValue, SelectedOption } from "@/lib/supabase";
@@ -23,7 +23,18 @@ interface ProductCardProps {
 export function ProductCard({ product, onAddToCart }: ProductCardProps) {
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const [imageError, setImageError] = useState(false);
+  const [justAdded, setJustAdded] = useState(false);
   const { addItem } = useCartStore();
+  // Contador otimista: quantidade deste produto já na sacola (A1)
+  const qtyInCart = useCartStore((state) =>
+    state.items
+      .filter((item) => item.product.id === product.id)
+      .reduce((sum, item) => sum + item.quantity, 0)
+  );
+  const flashAdded = () => {
+    setJustAdded(true);
+    setTimeout(() => setJustAdded(false), 900);
+  };
 
   const handleAddClick = () => {
     console.log("🔘 Clicou no botão adicionar:", product.name);
@@ -42,8 +53,8 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
           onAddToCart(product as Product);
         } else {
           addItem(product as Product, 1, "");
-          toast.success(`${product.name} adicionado ao carrinho!`);
         }
+        flashAdded();
         console.log("✅ Sucesso ao adicionar ao carrinho");
       } catch (error) {
         console.error("❌ Erro ao adicionar ao carrinho:", error);
@@ -58,8 +69,8 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
         onAddToCart(product as Product, selectedOptions, totalPrice);
       } else {
         addItem(product as Product, 1, "", selectedOptions, totalPrice);
-        toast.success(`${product.name} adicionado ao carrinho com opções!`);
       }
+      flashAdded();
       setShowOptionsModal(false);
     } catch (error) {
       console.error("Erro ao adicionar ao carrinho com opções:", error);
@@ -104,10 +115,22 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
             onClick={handleAddClick}
-            className="absolute bottom-1 right-1 bg-yellow-400 hover:bg-yellow-500 w-11 h-11 rounded-full flex items-center justify-center shadow-lg z-10"
+            className={`press-feedback absolute bottom-1 right-1 w-11 h-11 rounded-full flex items-center justify-center shadow-lg z-10 transition-colors ${justAdded ? "bg-green-500" : "bg-yellow-400 hover:bg-yellow-500"}`}
             aria-label="Adicionar ao carrinho"
           >
-            <Plus className="w-5 h-5 text-black font-bold" strokeWidth={3} />
+            {justAdded ? (
+              <Check className="w-5 h-5 text-white" strokeWidth={3} />
+            ) : (
+              <Plus className="w-5 h-5 text-black font-bold" strokeWidth={3} />
+            )}
+            {qtyInCart > 0 && (
+              <span
+                key={qtyInCart}
+                className="animate-badge-bounce absolute -top-1.5 -left-1.5 bg-red-600 text-white text-[11px] font-bold rounded-full min-w-5 h-5 px-1 grid place-items-center shadow"
+              >
+                {qtyInCart}
+              </span>
+            )}
           </motion.button>
         </div>
 
@@ -177,10 +200,10 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             onClick={handleAddClick}
-            className="w-full bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-lg font-bold transition flex items-center justify-center gap-2"
+            className={`press-feedback w-full text-white px-4 py-3 rounded-lg font-bold transition-colors flex items-center justify-center gap-2 ${justAdded ? "bg-green-600" : "bg-red-600 hover:bg-red-700"}`}
           >
-            <Plus className="w-5 h-5" />
-            Adicionar
+            {justAdded ? <Check className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
+            {justAdded ? "Adicionado!" : qtyInCart > 0 ? `Adicionar (${qtyInCart} na sacola)` : "Adicionar"}
           </motion.button>
         </div>
       </div>

@@ -39,13 +39,16 @@ export function CartBar() {
       <div className="fixed bottom-0 inset-x-0 z-40 md:hidden px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-white via-white/95 to-transparent">
         <Link
           href="/carrinho"
-          className="flex items-center justify-between gap-3 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white rounded-xl px-4 py-3.5 shadow-lg font-bold transition"
+          className="press-feedback flex items-center justify-between gap-3 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white rounded-xl px-4 py-3.5 shadow-lg font-bold transition"
           aria-label={`Ver sacola com ${itemCount} ${itemCount === 1 ? "item" : "itens"}, total ${formatCurrency(getTotal())}`}
         >
           <span className="flex items-center gap-2">
             <ShoppingBag className="w-5 h-5" />
             Ver sacola
-            <span className="bg-white text-red-600 text-xs font-bold rounded-full min-w-5 h-5 px-1 grid place-items-center">
+            <span
+              key={itemCount}
+              className="animate-badge-bounce bg-white text-red-600 text-xs font-bold rounded-full min-w-5 h-5 px-1 grid place-items-center"
+            >
               {itemCount}
             </span>
           </span>

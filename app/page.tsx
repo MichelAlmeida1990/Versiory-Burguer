@@ -13,6 +13,7 @@ import toast from "react-hot-toast";
 import { StaggerGrid } from "@/components/animations/stagger-grid";
 import { StaggerItem } from "@/components/animations/stagger-item";
 import { ProductCard } from "@/components/products/product-card";
+import { MenuSkeleton } from "@/components/ui/menu-skeleton";
 
 // Home = página da loja (delivery), não landing do sistema.
 // A landing B2B vive em /para-restaurantes.
@@ -193,9 +194,7 @@ export default function Home() {
           )}
 
           {loading ? (
-            <div className="text-center py-12">
-              <p className="text-xl text-gray-600">Carregando cardápio...</p>
-            </div>
+            <MenuSkeleton />
           ) : searching ? (
             <div className="pt-6">
               <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-4">

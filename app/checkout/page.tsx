@@ -151,7 +151,7 @@ export default function CheckoutPage() {
       await new Promise(resolve => setTimeout(resolve, 500));
 
       // Redirecionar usando window.location para garantir que funcione
-      window.location.href = `/pedidos/${result.id}`;
+      window.location.href = `/pedidos/${result.id}?novo=1`;
     } catch (error: any) {
       console.error("Erro ao criar pedido:", error);
       toast.error(error.message || "Erro ao finalizar pedido. Tente novamente.");
