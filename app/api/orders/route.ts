@@ -163,7 +163,7 @@ export async function POST(request: NextRequest) {
     if (priced.items.length > 0) {
       const { data: insertedItems, error: itemsError } = await supabaseAdmin
         .from("order_items")
-        .insert(priced.items.map((item) => ({
+        .insert(priced.items.map((item: any) => ({
           order_id: order.id,
           product_id: item.product_id,
           quantity: item.quantity,
@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
         console.error("Erro ao inserir itens do pedido:", itemsError);
       } else if (insertedItems) {
         // Opções escolhidas, com modificador do banco (não do cliente)
-        const optionRows = priced.items.flatMap((item, idx) =>
+        const optionRows = priced.items.flatMap((item: any, idx: number) =>
           item.options.map((opt: any) => ({ order_item_id: insertedItems[idx]?.id, ...opt }))
         ).filter((r) => r.order_item_id);
         if (optionRows.length > 0) {
@@ -186,7 +186,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Baixa de estoque (quantidade já validada na precificação)
-      for (const item of priced.items) {
+      for (const item of priced.items as any[]) {
         try {
           const { data: productData } = await supabaseAdmin
             .from("products").select("track_stock, stock_quantity").eq("id", item.product_id).single();
