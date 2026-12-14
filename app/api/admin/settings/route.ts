@@ -1,49 +1,137 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { supabaseAdmin } from "@/lib/supabase-server";
+import { normalizePhone } from "@/lib/coupons";
 
-// Configuração de promoção da loja (frete grátis a partir de R$ X).
+// Configuração da loja: frete grátis, WhatsApp, faixa de tempo (ETA)
+// e cupom de recompra. Colunas da retenção vêm de RETENCAO_V1.sql;
+// sem a migration, GET/PUT degradam para só frete grátis.
+const BASE_COLUMNS = "free_shipping_min";
+const RETENTION_COLUMNS =
+  "free_shipping_min, whatsapp_number, eta_min_minutes, eta_max_minutes, repurchase_enabled, repurchase_type, repurchase_value, repurchase_valid_days";
+
 export async function GET(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
-  const { data, error } = await supabaseAdmin
+  let { data, error } = await supabaseAdmin
     .from("store_promotion_settings")
-    .select("free_shipping_min")
+    .select(RETENTION_COLUMNS)
     .eq("id", 1)
     .maybeSingle();
+  if (error) {
+    ({ data, error } = await supabaseAdmin
+      .from("store_promotion_settings")
+      .select(BASE_COLUMNS)
+      .eq("id", 1)
+      .maybeSingle());
+  }
   if (error) {
     return NextResponse.json(
       { error: "Configuração indisponível — aplique supabase/CONVERSAO_V1.sql" },
       { status: 503 }
     );
   }
+  const d: any = data || {};
   return NextResponse.json({
-    free_shipping_min: data?.free_shipping_min ?? null,
+    free_shipping_min: d.free_shipping_min ?? null,
+    whatsapp_number: d.whatsapp_number ?? null,
+    eta_min_minutes: d.eta_min_minutes ?? null,
+    eta_max_minutes: d.eta_max_minutes ?? null,
+    repurchase_enabled: d.repurchase_enabled ?? false,
+    repurchase_type: d.repurchase_type ?? "percent",
+    repurchase_value: d.repurchase_value ?? null,
+    repurchase_valid_days: d.repurchase_valid_days ?? 30,
   });
+}
+
+function optionalNumber(raw: unknown): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : NaN;
 }
 
 export async function PUT(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
   const body = await request.json().catch(() => null);
-  const raw = body?.free_shipping_min;
-  const value =
-    raw === null || raw === "" || raw === undefined ? null : Number(raw);
-  if (value !== null && (!Number.isFinite(value) || value < 0)) {
-    return NextResponse.json({ error: "Valor inválido" }, { status: 400 });
+  if (!body) {
+    return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
+
+  const patch: Record<string, any> = {
+    id: 1,
+    updated_at: new Date().toISOString(),
+  };
+
+  const freeShipping = optionalNumber(body.free_shipping_min);
+  if (freeShipping !== undefined) {
+    if (freeShipping !== null && (Number.isNaN(freeShipping) || freeShipping < 0)) {
+      return NextResponse.json({ error: "Valor de frete grátis inválido" }, { status: 400 });
+    }
+    patch.free_shipping_min = freeShipping === 0 ? null : freeShipping;
+  }
+
+  if (body.whatsapp_number !== undefined) {
+    const digits = normalizePhone(body.whatsapp_number);
+    patch.whatsapp_number = digits || null;
+  }
+
+  for (const field of ["eta_min_minutes", "eta_max_minutes"] as const) {
+    const value = optionalNumber(body[field]);
+    if (value !== undefined) {
+      if (value !== null && (!Number.isInteger(value) || value <= 0 || value > 600)) {
+        return NextResponse.json({ error: "Tempo estimado inválido" }, { status: 400 });
+      }
+      patch[field] = value;
+    }
+  }
+  if (
+    patch.eta_min_minutes != null &&
+    patch.eta_max_minutes != null &&
+    patch.eta_max_minutes < patch.eta_min_minutes
+  ) {
+    return NextResponse.json(
+      { error: "Tempo máximo menor que o mínimo" },
+      { status: 400 }
+    );
+  }
+
+  if (body.repurchase_enabled !== undefined) {
+    patch.repurchase_enabled = body.repurchase_enabled === true;
+  }
+  if (body.repurchase_type !== undefined) {
+    if (!["percent", "fixed"].includes(body.repurchase_type)) {
+      return NextResponse.json({ error: "Tipo de desconto inválido" }, { status: 400 });
+    }
+    patch.repurchase_type = body.repurchase_type;
+  }
+  const repurchaseValue = optionalNumber(body.repurchase_value);
+  if (repurchaseValue !== undefined) {
+    if (
+      repurchaseValue !== null &&
+      (Number.isNaN(repurchaseValue) || repurchaseValue <= 0)
+    ) {
+      return NextResponse.json({ error: "Valor do cupom de recompra inválido" }, { status: 400 });
+    }
+    patch.repurchase_value = repurchaseValue;
+  }
+  const validDays = optionalNumber(body.repurchase_valid_days);
+  if (validDays !== undefined) {
+    if (validDays !== null && (!Number.isInteger(validDays) || validDays <= 0 || validDays > 365)) {
+      return NextResponse.json({ error: "Validade do cupom inválida" }, { status: 400 });
+    }
+    patch.repurchase_valid_days = validDays ?? 30;
+  }
+
   const { error } = await supabaseAdmin
     .from("store_promotion_settings")
-    .upsert({
-      id: 1,
-      free_shipping_min: value === 0 ? null : value,
-      updated_at: new Date().toISOString(),
-    });
+    .upsert(patch);
   if (error) {
     return NextResponse.json(
-      { error: "Erro ao salvar — aplique supabase/CONVERSAO_V1.sql" },
+      { error: "Erro ao salvar — aplique supabase/RETENCAO_V1.sql" },
       { status: 503 }
     );
   }
-  return NextResponse.json({ success: true, free_shipping_min: value });
+  return NextResponse.json({ success: true, ...patch });
 }

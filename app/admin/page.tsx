@@ -16,6 +16,7 @@ import toast from "react-hot-toast";
 import { AuthGuard } from "@/components/admin/auth-guard";
 import { getAdminAuthHeaders } from "@/lib/auth-fetch";
 import { PromotionsPanel } from "@/components/admin/promotions-panel";
+import { WhatsAppStatusButton } from "@/components/admin/whatsapp-status-button";
 
 // Componente para evitar erro de hidratação com getTimeAgo
 function TimeAgo({ date }: { date: Date | string }) {
@@ -1460,6 +1461,8 @@ function OrderCard({ order, nextStatus, nextLabel, onUpdate, onDelete }: any) {
             {nextLabel}
           </div>
         )}
+
+        <WhatsAppStatusButton order={order} className="w-full" />
 
         <div className="grid grid-cols-1 gap-2 opacity-0 group-hover:opacity-100 transition duration-300">
           <button

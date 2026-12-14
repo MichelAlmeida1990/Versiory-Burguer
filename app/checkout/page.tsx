@@ -5,6 +5,7 @@ import { Header } from "@/components/layout/header";
 import { useCartStore } from "@/store/cart-store";
 import { formatCurrency } from "@/lib/utils";
 import { saveOrderToken } from "@/lib/order-tokens";
+import { saveLastOrder } from "@/lib/last-order";
 import { useRouter } from "next/navigation";
 import { ShoppingBag } from "lucide-react";
 import toast from "react-hot-toast";
@@ -160,6 +161,27 @@ export default function CheckoutPage() {
       } catch {
         // Não bloquear o fluxo se o armazenamento falhar.
       }
+
+      // Peça de novo: guarda o pedido neste aparelho (preços são
+      // revalidados no servidor no próximo checkout).
+      try {
+        saveLastOrder({
+          orderId: result.id,
+          token: result.order?.access_token || null,
+          phone: formData.phone || null,
+          total: typeof result.order?.total === "number" ? result.order.total : null,
+          savedAt: Date.now(),
+          items: items.map((item: any) => ({
+            product_id: item.product.id,
+            name: item.product.name,
+            quantity: item.quantity,
+            options: (item.selectedOptions || []).map((opt: any) => ({
+              option_id: opt.option_id,
+              option_value_id: opt.option_value_id,
+            })),
+          })),
+        });
+      } catch {}
 
       // Salvar informações do cliente no localStorage para filtrar pedidos depois
       // Usar uma chave única baseada em nome+telefone+email para evitar conflitos

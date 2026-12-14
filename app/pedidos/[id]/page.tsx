@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import { Header } from "@/components/layout/header";
 import { useParams, useRouter } from "next/navigation";
 import { formatCurrency, formatDate, formatTime, getTimeAgo } from "@/lib/utils";
-import { Clock, CheckCircle, XCircle, Package, ShoppingBag } from "lucide-react";
+import { Clock, CheckCircle, XCircle, Package, ShoppingBag, Share2, MessageCircle, Star, Ticket, Copy } from "lucide-react";
+import toast from "react-hot-toast";
+import { etaLabel } from "@/lib/retention";
+import { talkToStoreLink, trackingUrl } from "@/lib/whatsapp-notify";
+import { saveLastOrder } from "@/lib/last-order";
 import { OrderConfetti } from "@/components/effects/order-confetti";
 import { getOrderToken } from "@/lib/order-tokens";
 
@@ -33,6 +37,18 @@ interface Order {
     };
   }>;
   order_status_history?: OrderStatusHistory[];
+  store_whatsapp?: string | null;
+  eta_min_minutes?: number | null;
+  eta_max_minutes?: number | null;
+  review?: { rating: number; tags?: string[]; comment?: string | null } | null;
+  repurchase_coupon?: {
+    code: string;
+    discountType: "percent" | "fixed";
+    discountValue: number;
+    expiresAt: string | null;
+  } | null;
+  customer_phone?: string | null;
+  access_token?: string;
 }
 
 const statusConfig = {
@@ -55,6 +71,10 @@ export default function PedidoPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [showConfetti, setShowConfetti] = useState(false);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewTags, setReviewTags] = useState<string[]>([]);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewSending, setReviewSending] = useState(false);
 
   useEffect(() => {
     loadOrder();
@@ -76,7 +96,8 @@ export default function PedidoPage() {
       // O acompanhamento usa o token guardado no checkout (Etapa 1.1).
       // Sem ele, a API nova devolve 401; com token inválido, 404.
       // Na API antiga o parâmetro é ignorado, então o fluxo segue igual.
-      const token = getOrderToken(orderId);
+      const urlToken = new URLSearchParams(window.location.search).get("token");
+      const token = urlToken || getOrderToken(orderId);
       const url = token
         ? `/api/orders?id=${encodeURIComponent(orderId)}&token=${encodeURIComponent(token)}`
         : `/api/orders?id=${encodeURIComponent(orderId)}`;
@@ -91,6 +112,24 @@ export default function PedidoPage() {
         return;
       }
       setOrder(data);
+      try {
+        saveLastOrder({
+          orderId: data.id,
+          token: token || data.access_token || null,
+          phone: data.customer_phone || null,
+          total: typeof data.total === "number" ? data.total : null,
+          savedAt: Date.now(),
+          items: (data.order_items || []).map((i: any) => ({
+            product_id: i.product_id,
+            name: i.products?.name || "Item",
+            quantity: i.quantity,
+            options: (i.order_item_options || []).map((o: any) => ({
+              option_id: o.option_id,
+              option_value_id: o.option_value_id,
+            })),
+          })).filter((i: any) => i.product_id),
+        });
+      } catch {}
     } catch (error) {
       console.error("Erro ao carregar pedido:", error);
     } finally {
@@ -141,6 +180,67 @@ export default function PedidoPage() {
 
   const firstName = getFirstName(order.customer_name);
   const greeting = getGreeting();
+  const eta = etaLabel(order.eta_min_minutes, order.eta_max_minutes);
+  const storeWhatsApp = talkToStoreLink({
+    storePhone: order.store_whatsapp,
+    orderId: order.id,
+    status: order.status,
+  });
+
+  const shareOrder = async () => {
+    const token =
+      new URLSearchParams(window.location.search).get("token") ||
+      getOrderToken(order.id) ||
+      order.access_token ||
+      null;
+    const url = trackingUrl(window.location.origin, order.id, token);
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Acompanhar pedido", url });
+        return;
+      }
+      throw new Error("sem share");
+    } catch {
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Link de acompanhamento copiado!");
+      } catch {
+        toast.error("Não foi possível copiar o link");
+      }
+    }
+  };
+
+  const submitReview = async () => {
+    if (reviewRating < 1) {
+      toast.error("Escolha de 1 a 5 estrelas");
+      return;
+    }
+    setReviewSending(true);
+    try {
+      const token =
+        new URLSearchParams(window.location.search).get("token") ||
+        getOrderToken(order.id) ||
+        order.access_token;
+      const res = await fetch(`/api/orders/${order.id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          rating: reviewRating,
+          tags: reviewTags,
+          comment: reviewComment || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Erro ao avaliar");
+      toast.success("Obrigado pela avaliação!");
+      setOrder({ ...order, review: data.review });
+    } catch (e: any) {
+      toast.error(e.message || "Erro ao avaliar");
+    } finally {
+      setReviewSending(false);
+    }
+  };
 
   return (
     <div className="min-h-screen relative overflow-hidden">
@@ -244,6 +344,29 @@ export default function PedidoPage() {
                 <ShoppingBag className="relative w-5 h-5" />
                 <span className="relative">Continuar Comprando</span>
               </button>
+              <div className="flex flex-wrap gap-2 mt-3">
+                <button
+                  onClick={shareOrder}
+                  className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition"
+                >
+                  <Share2 className="w-4 h-4" /> Compartilhar acompanhamento
+                </button>
+                {storeWhatsApp && (
+                  <a
+                    href={storeWhatsApp}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold transition"
+                  >
+                    <MessageCircle className="w-4 h-4" /> Falar com a loja no WhatsApp
+                  </a>
+                )}
+              </div>
+              {eta && order.status !== "delivered" && order.status !== "cancelled" && (
+                <p className="text-gray-300 text-sm mt-3">
+                  Tempo estimado da loja: <strong className="text-white">{eta}</strong>
+                </p>
+              )}
             </div>
 
             {/* Timeline de Status */}
@@ -287,6 +410,111 @@ export default function PedidoPage() {
                     })}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {order.status === "delivered" && order.repurchase_coupon && (
+              <div className="glass glass-hover rounded-2xl p-4 md:p-6 mb-4 md:mb-6 shadow-2xl animate-scale-in border-green-500/40">
+                <h2 className="text-xl font-bold mb-2 flex items-center gap-2">
+                  <Ticket className="w-5 h-5 text-green-400" /> Cupom para a próxima
+                </h2>
+                <p className="text-gray-300 text-sm mb-3">
+                  {order.repurchase_coupon.discountType === "percent"
+                    ? `${order.repurchase_coupon.discountValue}% de desconto`
+                    : `${formatCurrency(order.repurchase_coupon.discountValue)} de desconto`}
+                  {" "}no seu próximo pedido, só para o seu telefone
+                  {order.repurchase_coupon.expiresAt
+                    ? `, válido até ${formatDate(order.repurchase_coupon.expiresAt)}`
+                    : ""}.
+                </p>
+                <button
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(order.repurchase_coupon!.code);
+                      toast.success("Cupom copiado!");
+                    } catch { toast.error("Não foi possível copiar"); }
+                  }}
+                  className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl border border-dashed border-green-400 text-green-300 font-mono font-bold"
+                >
+                  {order.repurchase_coupon.code} <Copy className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {order.status === "delivered" && (
+              <div className="glass glass-hover rounded-2xl p-4 md:p-6 mb-4 md:mb-6 shadow-2xl animate-scale-in">
+                <h2 className="text-xl font-bold mb-3">Como foi seu pedido?</h2>
+                {order.review ? (
+                  <div>
+                    <div className="flex gap-1" aria-label={`Nota ${order.review.rating} de 5`}>
+                      {[1,2,3,4,5].map((n) => (
+                        <Star key={n} className={`w-6 h-6 ${n <= order.review!.rating ? "text-yellow-400 fill-yellow-400" : "text-gray-600"}`} />
+                      ))}
+                    </div>
+                    <p className="text-gray-300 text-sm mt-2">Obrigado pela avaliação!</p>
+                    {order.review.comment && (
+                      <p className="text-gray-400 text-sm italic mt-1">“{order.review.comment}”</p>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex gap-1 mb-3" role="radiogroup" aria-label="Nota do pedido">
+                      {[1,2,3,4,5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          role="radio"
+                          aria-checked={reviewRating === n}
+                          aria-label={`${n} estrela${n > 1 ? "s" : ""}`}
+                          onClick={() => setReviewRating(n)}
+                          className="min-w-[44px] min-h-[44px] grid place-items-center"
+                        >
+                          <Star className={`w-8 h-8 ${n <= reviewRating ? "text-yellow-400 fill-yellow-400" : "text-gray-500"}`} />
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2 mb-3">
+                      {[
+                        ["comida-boa", "Comida boa"],
+                        ["rapido", "Rápido"],
+                        ["bem-embalado", "Bem embalado"],
+                        ["atendimento", "Atendimento"],
+                        ["preco-justo", "Preço justo"],
+                        ["demorou", "Demorou"],
+                        ["veio-frio", "Veio frio"],
+                        ["faltou-item", "Faltou item"],
+                      ].map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() =>
+                            setReviewTags((prev) =>
+                              prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]
+                            )
+                          }
+                          className={`min-h-[44px] px-3 rounded-full text-sm font-medium transition ${reviewTags.includes(id) ? "bg-yellow-400 text-black" : "bg-white/10 text-gray-200 hover:bg-white/20"}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Comentário (opcional)"
+                      maxLength={500}
+                      className="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white placeholder:text-gray-400 mb-3"
+                      rows={2}
+                    />
+                    <button
+                      onClick={submitReview}
+                      disabled={reviewSending || reviewRating < 1}
+                      className="min-h-[44px] px-5 rounded-xl bg-yellow-400 hover:bg-yellow-500 disabled:opacity-50 text-black font-bold transition"
+                    >
+                      {reviewSending ? "Enviando..." : "Enviar avaliação"}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

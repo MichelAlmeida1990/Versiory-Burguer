@@ -62,6 +62,7 @@ export async function resolveCouponDiscount(params: {
     coupon: (data as CouponRow) || null,
     subtotalCents: params.subtotalCents,
     usesByPhone,
+    phone,
   });
   return { coupon: data as CouponRow, discountCents, phone };
 }

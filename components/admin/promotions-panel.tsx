@@ -21,6 +21,11 @@ const TAG_OPTIONS = [
 export function PromotionsPanel() {
   const [coupons, setCoupons] = useState<any[]>([]);
   const [freeShippingMin, setFreeShippingMin] = useState<string>("");
+  const [retention, setRetention] = useState({
+    whatsapp_number: "", eta_min_minutes: "", eta_max_minutes: "",
+    repurchase_enabled: false, repurchase_type: "percent",
+    repurchase_value: "", repurchase_valid_days: "30",
+  });
   const [products, setProducts] = useState<any[]>([]);
   const [form, setForm] = useState({
     code: "", discount_type: "percent", discount_value: "",
@@ -38,6 +43,15 @@ export function PromotionsPanel() {
     if (sRes.ok) {
       const s = await sRes.json();
       setFreeShippingMin(s.free_shipping_min ?? "");
+      setRetention({
+        whatsapp_number: s.whatsapp_number ?? "",
+        eta_min_minutes: s.eta_min_minutes ?? "",
+        eta_max_minutes: s.eta_max_minutes ?? "",
+        repurchase_enabled: !!s.repurchase_enabled,
+        repurchase_type: s.repurchase_type ?? "percent",
+        repurchase_value: s.repurchase_value ?? "",
+        repurchase_valid_days: s.repurchase_valid_days ?? "30",
+      });
     }
     const { data } = await supabase
       .from("products").select("id, name, price, featured, tags").order("name");
@@ -90,6 +104,25 @@ export function PromotionsPanel() {
     else toast.error("Erro ao salvar (migration aplicada?)");
   };
 
+  const saveRetention = async () => {
+    const headers = { "Content-Type": "application/json", ...(await getAdminAuthHeaders()) };
+    const res = await fetch("/api/admin/settings", {
+      method: "PUT", headers,
+      body: JSON.stringify({
+        whatsapp_number: retention.whatsapp_number || null,
+        eta_min_minutes: retention.eta_min_minutes === "" ? null : Number(retention.eta_min_minutes),
+        eta_max_minutes: retention.eta_max_minutes === "" ? null : Number(retention.eta_max_minutes),
+        repurchase_enabled: retention.repurchase_enabled,
+        repurchase_type: retention.repurchase_type,
+        repurchase_value: retention.repurchase_value === "" ? null : Number(retention.repurchase_value),
+        repurchase_valid_days: Number(retention.repurchase_valid_days) || 30,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) toast.success("Retenção atualizada!");
+    else toast.error(data.error || "Erro ao salvar (aplique supabase/RETENCAO_V1.sql)");
+  };
+
   const updateProduct = async (product: any, patch: any) => {
     const { error } = await supabase.from("products").update(patch).eq("id", product.id);
     if (error) { toast.error("Erro ao atualizar produto (migration aplicada?)"); return; }
@@ -113,6 +146,57 @@ export function PromotionsPanel() {
             Salvar
           </button>
         </div>
+      </section>
+
+      <section className="bg-gray-900 border border-gray-800 rounded-lg p-4 md:p-6">
+        <h3 className="text-lg font-bold mb-3">Retenção: WhatsApp, tempo e cupom de recompra</h3>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
+          <label className="text-sm text-gray-300">
+            WhatsApp da loja (com DDD)
+            <input placeholder="Ex.: 11999998888" value={retention.whatsapp_number}
+              onChange={(e) => setRetention({ ...retention, whatsapp_number: e.target.value })}
+              className={inputCls + " mt-1"} />
+          </label>
+          <label className="text-sm text-gray-300">
+            Tempo mínimo (min)
+            <input type="number" min="1" placeholder="Ex.: 30" value={retention.eta_min_minutes}
+              onChange={(e) => setRetention({ ...retention, eta_min_minutes: e.target.value })}
+              className={inputCls + " mt-1"} />
+          </label>
+          <label className="text-sm text-gray-300">
+            Tempo máximo (min)
+            <input type="number" min="1" placeholder="Ex.: 45" value={retention.eta_max_minutes}
+              onChange={(e) => setRetention({ ...retention, eta_max_minutes: e.target.value })}
+              className={inputCls + " mt-1"} />
+          </label>
+          <label className="inline-flex items-center gap-2 text-sm text-gray-200 min-h-[44px]">
+            <input type="checkbox" checked={retention.repurchase_enabled}
+              onChange={(e) => setRetention({ ...retention, repurchase_enabled: e.target.checked })} />
+            Cupom de recompra ao entregar
+          </label>
+          <select value={retention.repurchase_type}
+            onChange={(e) => setRetention({ ...retention, repurchase_type: e.target.value })}
+            className={inputCls} aria-label="Tipo do cupom de recompra">
+            <option value="percent">Percentual (%)</option>
+            <option value="fixed">Valor fixo (R$)</option>
+          </select>
+          <input type="number" min="0" step="0.01" placeholder="Desconto da recompra"
+            value={retention.repurchase_value}
+            onChange={(e) => setRetention({ ...retention, repurchase_value: e.target.value })}
+            className={inputCls} />
+          <input type="number" min="1" placeholder="Validade (dias)"
+            value={retention.repurchase_valid_days}
+            onChange={(e) => setRetention({ ...retention, repurchase_valid_days: e.target.value })}
+            className={inputCls} />
+        </div>
+        <p className="text-sm text-gray-400 mb-3">
+          Sem WhatsApp cadastrado, o botão &quot;falar com a loja&quot; some da página do pedido.
+          Sem faixa de tempo, nenhum tempo é exibido. O cupom de recompra é único por telefone.
+        </p>
+        <button onClick={saveRetention}
+          className="bg-red-600 hover:bg-red-700 text-white px-5 rounded-lg font-bold min-h-[44px]">
+          Salvar retenção
+        </button>
       </section>
 
       <section className="bg-gray-900 border border-gray-800 rounded-lg p-4 md:p-6">

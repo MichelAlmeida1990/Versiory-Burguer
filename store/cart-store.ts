@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CartItem, Product, SelectedOption } from '@/lib/supabase';
 import { customerAuth } from '@/lib/customer-auth';
+import { touchCart } from '@/lib/last-order';
 
 interface CartStore {
   tableId: string | null;
@@ -33,6 +34,7 @@ export const useCartStore = create<CartStore>()(
       setCoupon: (coupon) => set({ coupon }),
       items: [],
       addItem: (product, quantity = 1, observations, selectedOptions, totalPrice) => {
+        touchCart();
         const items = get().items;
         // Se houver opções, criar um item único (mesmo produto com opções diferentes = item diferente)
         const itemKey = selectedOptions && selectedOptions.length > 0
