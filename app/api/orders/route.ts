@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
         // Opções escolhidas, com modificador do banco (não do cliente)
         const optionRows = priced.items.flatMap((item: any, idx: number) =>
           item.options.map((opt: any) => ({ order_item_id: insertedItems[idx]?.id, ...opt }))
-        ).filter((r) => r.order_item_id);
+        ).filter((r: any) => r.order_item_id);
         if (optionRows.length > 0) {
           const { error: optError } = await supabaseAdmin.from("order_item_options").insert(optionRows);
           if (optError) console.error("Erro ao inserir opções do pedido:", optError);
