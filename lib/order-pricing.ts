@@ -60,7 +60,9 @@ export interface PricedOrder {
   items: PricedItem[];
   subtotal: number;
   deliveryFee: number;
-  discount: number;
+  discount: number; // desconto total (cupom + Pix), reais
+  couponDiscount: number;
+  freeShipping: boolean;
   total: number;
 }
 
@@ -82,6 +84,10 @@ export function priceOrder(params: {
   deliveryType: string;
   paymentMethod: string;
   clientTotal?: unknown;
+  // Desconto de cupom já validado no servidor (lib/coupons), em centavos.
+  couponDiscountCents?: number;
+  // Mínimo (centavos) p/ frete grátis configurado pela loja; null/0 = off.
+  freeShippingMinCents?: number | null;
 }): PricedOrder {
   const { items, products, optionValues, deliveryType, paymentMethod } = params;
 
@@ -173,11 +179,24 @@ export function priceOrder(params: {
     });
   }
 
-  const deliveryFeeCents = deliveryType === "delivery" ? DELIVERY_FEE_CENTS : 0;
-  const grossCents = subtotalCents + deliveryFeeCents;
-  const discountCents =
+  // Frete grátis: regra da loja decidida no servidor (subtotal antes do
+  // cupom). A barra "faltam R$ X" do front é só exibição.
+  const freeShipping =
+    deliveryType === "delivery" &&
+    !!params.freeShippingMinCents &&
+    params.freeShippingMinCents > 0 &&
+    subtotalCents >= params.freeShippingMinCents;
+  const deliveryFeeCents =
+    deliveryType === "delivery" && !freeShipping ? DELIVERY_FEE_CENTS : 0;
+  const couponDiscountCents = Math.max(
+    0,
+    Math.min(params.couponDiscountCents || 0, subtotalCents)
+  );
+  const grossCents = subtotalCents + deliveryFeeCents - couponDiscountCents;
+  const pixDiscountCents =
     paymentMethod === "pix" ? Math.round(grossCents * PIX_DISCOUNT_RATE) : 0;
-  const totalCents = grossCents - discountCents;
+  const discountCents = couponDiscountCents + pixDiscountCents;
+  const totalCents = grossCents - pixDiscountCents;
 
   // Divergência: se o cliente declarou um total, ele precisa bater com o
   // recalculado (tolerância de 1 centavo por arredondamento de exibição).
@@ -197,6 +216,8 @@ export function priceOrder(params: {
     subtotal: toReais(subtotalCents),
     deliveryFee: toReais(deliveryFeeCents),
     discount: toReais(discountCents),
+    couponDiscount: toReais(couponDiscountCents),
+    freeShipping,
     total: toReais(totalCents),
   };
 }

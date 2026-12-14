@@ -24,6 +24,8 @@ export interface Product {
   category_id: string;
   available: boolean;
   has_options?: boolean; // Indica se produto tem opções configuradas
+  featured?: boolean | null; // Destaque configurável ("mais pedidos")
+  tags?: string[] | null; // Selos: vegetariano, sem-gluten, sem-lactose...
   track_stock?: boolean;
   stock_quantity?: number;
   low_stock_threshold?: number;

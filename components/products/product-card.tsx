@@ -15,6 +15,31 @@ interface ProductWithOptions extends Product {
   has_options?: boolean;
 }
 
+const TAG_LABELS: Record<string, string> = {
+  vegetariano: "Vegetariano",
+  vegano: "Vegano",
+  "sem-gluten": "Sem glúten",
+  "sem-lactose": "Sem lactose",
+  picante: "Picante",
+};
+
+export function ProductTags({ tags }: { tags?: string[] | null }) {
+  const known = (tags || []).filter((t) => TAG_LABELS[t]);
+  if (known.length === 0) return null;
+  return (
+    <span className="flex flex-wrap gap-1 mt-1">
+      {known.map((tag) => (
+        <span
+          key={tag}
+          className="text-[11px] font-semibold bg-green-50 text-green-700 border border-green-200 rounded-full px-2 py-0.5"
+        >
+          {TAG_LABELS[tag]}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 interface ProductCardProps {
   product: ProductWithOptions;
   onAddToCart?: (product: Product, selectedOptions?: SelectedOption[], totalPrice?: number) => void;
@@ -143,6 +168,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
             <p className="text-xs text-gray-600 line-clamp-2 leading-relaxed">
               {product.description}
             </p>
+            <ProductTags tags={product.tags} />
           </div>
 
           {/* Preço na cor da marca (vermelho), igual nas outras telas */}
@@ -190,9 +216,10 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
           <h3 className="text-xl font-bold mb-2 text-gray-900 line-clamp-1">
             {product.name}
           </h3>
-          <p className="text-gray-600 text-sm mb-4 line-clamp-2 flex-1">
+          <p className="text-gray-600 text-sm mb-2 line-clamp-2 flex-1">
             {product.description}
           </p>
+          <span className="mb-3 block"><ProductTags tags={product.tags} /></span>
 
           {/* Botão */}
           <motion.button

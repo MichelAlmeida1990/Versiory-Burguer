@@ -14,6 +14,8 @@ import { StaggerGrid } from "@/components/animations/stagger-grid";
 import { StaggerItem } from "@/components/animations/stagger-item";
 import { ProductCard } from "@/components/products/product-card";
 import { MenuSkeleton } from "@/components/ui/menu-skeleton";
+import { DeliveryToggle } from "@/components/cart/delivery-toggle";
+import { Flame } from "lucide-react";
 
 // Home = página da loja (delivery), não landing do sistema.
 // A landing B2B vive em /para-restaurantes.
@@ -33,10 +35,15 @@ export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [popularIds, setPopularIds] = useState<string[]>([]);
   const addItem = useCartStore((state) => state.addItem);
 
   useEffect(() => {
     loadData();
+    fetch("/api/products/popular")
+      .then((r) => r.json())
+      .then((d) => setPopularIds((d.popular || []).map((x: any) => x.product_id)))
+      .catch(() => {});
   }, []);
 
   const loadData = async () => {
@@ -59,7 +66,7 @@ export default function Home() {
 
       const { data: productsData, error: productsError } = await supabase
         .from("products")
-        .select("id, name, description, price, image, category_id, available, has_options, created_at, updated_at")
+        .select("*")
         .eq("available", true)
         .order("name");
 
@@ -159,6 +166,8 @@ export default function Home() {
             </a>
           </div>
 
+          <DeliveryToggle className="mt-3 max-w-sm" />
+
           {/* Busca no cardápio */}
           <div className="relative mt-2">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
@@ -223,7 +232,29 @@ export default function Home() {
               )}
             </div>
           ) : (
-            categories.map((category) => {
+            <>
+              {(() => {
+                const byId = new Map(products.map((pr) => [pr.id, pr]));
+                const fromOrders = popularIds.map((id) => byId.get(id)).filter(Boolean) as Product[];
+                const featured = products.filter((pr) => pr.featured);
+                const top = (fromOrders.length >= 3 ? fromOrders : featured).slice(0, 6);
+                if (top.length === 0) return null;
+                return (
+                  <div className="pt-8">
+                    <h2 className="text-xl sm:text-3xl font-bold text-gray-900 mb-4 flex items-center gap-2">
+                      <Flame className="w-6 h-6 text-red-600" /> Mais pedidos
+                    </h2>
+                    <StaggerGrid className="flex flex-col md:grid md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
+                      {top.map((product) => (
+                        <StaggerItem key={product.id}>
+                          <ProductCard product={product} onAddToCart={handleAddToCart} />
+                        </StaggerItem>
+                      ))}
+                    </StaggerGrid>
+                  </div>
+                );
+              })()}
+            {categories.map((category) => {
               const categoryProducts = products.filter(
                 (p) => p.category_id === category.id
               );
@@ -246,7 +277,8 @@ export default function Home() {
                   </StaggerGrid>
                 </div>
               );
-            })
+            })}
+            </>
           )}
         </div>
       </section>
