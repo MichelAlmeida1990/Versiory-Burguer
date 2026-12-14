@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
 import { priceOrder, PricingError } from "@/lib/order-pricing";
+import { supabaseAdmin } from "@/lib/supabase-server";
+import { requireAdmin } from "@/lib/admin-auth";
 
 export async function POST(request: NextRequest) {
   try {
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
     let priced = { items: [] as any[], subtotal: 0, deliveryFee: 0, discount: 0, total: 0 };
     if (!isTableOpening) {
       const productIds = [...new Set((items as any[]).map((i) => i?.product_id).filter((v) => typeof v === "string"))];
-      const { data: products, error: productsError } = await supabase
+      const { data: products, error: productsError } = await supabaseAdmin
         .from("products")
         .select("id, name, price, available, track_stock, stock_quantity")
         .in("id", productIds);
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
         (Array.isArray(i?.options) ? i.options : []).map((o: any) => o?.option_value_id).filter((v: any) => typeof v === "string")))];
       let optionValues: any[] = [];
       if (optionValueIds.length > 0) {
-        const { data, error } = await supabase
+        const { data, error } = await supabaseAdmin
           .from("product_option_values")
           .select("id, option_id, name, price_modifier, available, product_options!inner(product_id, name)")
           .in("id", optionValueIds);
@@ -75,7 +76,7 @@ export async function POST(request: NextRequest) {
 
     const fullAddress = [address, complement, neighborhood, city, zipCode].filter(Boolean).join(", ");
 
-    const { data: order, error: orderError } = await supabase
+    const { data: order, error: orderError } = await supabaseAdmin
       .from("orders")
       .insert({
         customer_name: name || (table_id ? `Mesa ${String(table_id).substring(0, 4)}` : "Cliente"),
@@ -102,11 +103,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (table_id) {
-      await supabase.from("tables").update({ status: "occupied", current_order_id: order.id }).eq("id", table_id);
+      await supabaseAdmin.from("tables").update({ status: "occupied", current_order_id: order.id }).eq("id", table_id);
     }
 
     if (priced.items.length > 0) {
-      const { data: insertedItems, error: itemsError } = await supabase
+      const { data: insertedItems, error: itemsError } = await supabaseAdmin
         .from("order_items")
         .insert(priced.items.map((item) => ({
           order_id: order.id,
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest) {
           item.options.map((opt: any) => ({ order_item_id: insertedItems[idx]?.id, ...opt }))
         ).filter((r) => r.order_item_id);
         if (optionRows.length > 0) {
-          const { error: optError } = await supabase.from("order_item_options").insert(optionRows);
+          const { error: optError } = await supabaseAdmin.from("order_item_options").insert(optionRows);
           if (optError) console.error("Erro ao inserir opções do pedido:", optError);
         }
       }
@@ -133,11 +134,11 @@ export async function POST(request: NextRequest) {
       // Baixa de estoque (quantidade já validada na precificação)
       for (const item of priced.items) {
         try {
-          const { data: productData } = await supabase
+          const { data: productData } = await supabaseAdmin
             .from("products").select("track_stock, stock_quantity").eq("id", item.product_id).single();
           if (productData?.track_stock) {
             const newQuantity = Math.max(0, (productData.stock_quantity || 0) - item.quantity);
-            await supabase.from("products").update({ stock_quantity: newQuantity }).eq("id", item.product_id);
+            await supabaseAdmin.from("products").update({ stock_quantity: newQuantity }).eq("id", item.product_id);
           }
         } catch (stockError) {
           console.error("Erro ao atualizar estoque do produto:", item.product_id, stockError);
