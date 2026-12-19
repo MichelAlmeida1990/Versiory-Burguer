@@ -4,7 +4,7 @@ import { reconcilePixPayment } from "@/lib/payment-server";
 
 // Varredura de Pix expirado. Protegida por CRON_SECRET; reconcilia no
 // MP antes de expirar e restaura estoque/cupom uma única vez via RPC.
-export async function POST(request: NextRequest) {
+async function expirePayments(request: NextRequest) {
   const secret = process.env.CRON_SECRET || "";
   const auth = request.headers.get("authorization") || "";
   if (!secret || auth !== `Bearer ${secret}`) {
@@ -30,3 +30,8 @@ export async function POST(request: NextRequest) {
   }
   return NextResponse.json({ processed });
 }
+
+// Vercel Cron chama GET e envia Authorization: Bearer <CRON_SECRET>;
+// POST fica para agendador externo autenticado.
+export const GET = expirePayments;
+export const POST = expirePayments;

@@ -3,13 +3,13 @@
   "devCommand": "npm run dev",
   "installCommand": "npm install",
   "framework": "nextjs",
-  "regions": ["gru1"]
+  "regions": [
+    "gru1"
+  ],
+  "crons": [
+    {
+      "path": "/api/payments/expire",
+      "schedule": "0 3 * * *"
+    }
+  ]
 }
-
-
-
-
-
-
-
-

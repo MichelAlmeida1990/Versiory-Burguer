@@ -24,8 +24,12 @@ para vender, receber Pix ou operar a cozinha.
 6. Ligar `MP_PIX_ENABLED=true`, fazer compra Pix real de R$ 1,00 com o
    responsável, confirmar QR, webhook/reconciliação, cozinha só após
    pago e estorno.
-7. Agendar chamada autenticada para `POST /api/payments/expire`
-   com `Authorization: Bearer <CRON_SECRET>` a cada poucos minutos.
+7. Expiração: `vercel.json` agenda GET diário autenticado por
+   `CRON_SECRET` (limite do Hobby). Para varredura a cada poucos
+   minutos, agendar também `POST /api/payments/expire` autenticado
+   em scheduler externo/Supabase; sem isso, estoque/cupom de Pix
+   abandonado podem demorar até a varredura diária ou reconciliação
+   do próprio pedido.
 
 Sem configuração completa e coerente, o checkout Pix retorna 503
 antes de baixar estoque ou queimar cupom. Ele nunca degrada
