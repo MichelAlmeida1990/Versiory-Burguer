@@ -74,6 +74,9 @@ export async function PUT(request: NextRequest) {
 
   if (body.whatsapp_number !== undefined) {
     const digits = normalizePhone(body.whatsapp_number);
+    if (body.whatsapp_number && !(digits.length >= 10 && digits.length <= 13)) {
+      return NextResponse.json({ error: "WhatsApp da loja inválido" }, { status: 400 });
+    }
     patch.whatsapp_number = digits || null;
   }
 
@@ -86,11 +89,18 @@ export async function PUT(request: NextRequest) {
       patch[field] = value;
     }
   }
-  if (
-    patch.eta_min_minutes != null &&
-    patch.eta_max_minutes != null &&
-    patch.eta_max_minutes < patch.eta_min_minutes
-  ) {
+  let etaMin = patch.eta_min_minutes;
+  let etaMax = patch.eta_max_minutes;
+  if (etaMin === undefined || etaMax === undefined) {
+    const { data: current } = await supabaseAdmin
+      .from("store_promotion_settings")
+      .select("eta_min_minutes, eta_max_minutes")
+      .eq("id", 1)
+      .maybeSingle();
+    if (etaMin === undefined) etaMin = current?.eta_min_minutes ?? null;
+    if (etaMax === undefined) etaMax = current?.eta_max_minutes ?? null;
+  }
+  if (etaMin != null && etaMax != null && etaMax < etaMin) {
     return NextResponse.json(
       { error: "Tempo máximo menor que o mínimo" },
       { status: 400 }
@@ -108,9 +118,11 @@ export async function PUT(request: NextRequest) {
   }
   const repurchaseValue = optionalNumber(body.repurchase_value);
   if (repurchaseValue !== undefined) {
+    const effectiveType = patch.repurchase_type || body.repurchase_type || "percent";
     if (
       repurchaseValue !== null &&
-      (Number.isNaN(repurchaseValue) || repurchaseValue <= 0)
+      (Number.isNaN(repurchaseValue) || repurchaseValue <= 0 ||
+        (effectiveType === "percent" && repurchaseValue > 100))
     ) {
       return NextResponse.json({ error: "Valor do cupom de recompra inválido" }, { status: 400 });
     }

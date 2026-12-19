@@ -49,6 +49,16 @@ interface Order {
   } | null;
   customer_phone?: string | null;
   access_token?: string;
+  source_channel?: string;
+  payment_status?: string;
+  payment?: {
+    status: string;
+    amount_cents: number;
+    qr_code: string | null;
+    qr_code_base64: string | null;
+    expires_at: string | null;
+    paid_at: string | null;
+  } | null;
 }
 
 const statusConfig = {
@@ -265,12 +275,64 @@ export default function PedidoPage() {
                   <circle className="check-circle" cx="42" cy="42" r="26" stroke="#22c55e" strokeWidth="4" strokeLinecap="round" transform="rotate(-90 42 42)" />
                   <path className="check-mark" d="M30 43 L39 52 L55 34" stroke="#22c55e" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-                <p className="text-xl font-bold text-green-400 mt-2">Pedido enviado!</p>
-                <p className="text-gray-300 text-sm">A loja já recebeu. Acompanhe o andamento abaixo.</p>
+                <p className="text-xl font-bold text-green-400 mt-2">
+                  {order.payment_status === "pending" ? "Falta pagar o Pix" : "Pedido enviado!"}
+                </p>
+                <p className="text-gray-300 text-sm">
+                  {order.payment_status === "pending"
+                    ? "A loja prepara depois da confirmação do pagamento."
+                    : "A loja já recebeu. Acompanhe o andamento abaixo."}
+                </p>
               </div>
             )}
 
-            {order.status !== "cancelled" && (() => {
+
+            {order.payment_method === "pix" && (
+              <div className="glass glass-hover rounded-2xl p-4 md:p-6 mb-4 md:mb-6 shadow-2xl animate-scale-in border-green-500/40" role="status">
+                {order.payment_status === "paid" ? (
+                  <>
+                    <h2 className="text-xl font-bold text-green-400">Pix confirmado</h2>
+                    <p className="text-gray-300 text-sm mt-1">Pagamento recebido. A loja já pode preparar seu pedido.</p>
+                  </>
+                ) : order.payment_status === "pending" && order.payment?.qr_code ? (
+                  <div className="flex flex-col sm:flex-row gap-5 items-center">
+                    {order.payment.qr_code_base64 && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`data:image/png;base64,${order.payment.qr_code_base64}`}
+                        alt="QR Code Pix"
+                        className="w-52 h-52 bg-white rounded-xl p-2"
+                      />
+                    )}
+                    <div className="flex-1 w-full">
+                      <h2 className="text-xl font-bold">Pague {formatCurrency(order.total)} no Pix</h2>
+                      <p className="text-gray-300 text-sm mt-1">
+                        Aponte a câmera do banco ou copie o código. Esta tela confirma sozinha.
+                        {order.payment.expires_at ? ` Válido até ${formatTime(order.payment.expires_at)}.` : ""}
+                      </p>
+                      <button
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(order.payment!.qr_code!);
+                            toast.success("Código Pix copiado!");
+                          } catch { toast.error("Não foi possível copiar o código Pix"); }
+                        }}
+                        className="mt-4 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold"
+                      >
+                        <Copy className="w-4 h-4" /> Copiar código Pix
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <h2 className="text-xl font-bold text-red-400">Pix expirado ou cancelado</h2>
+                    <p className="text-gray-300 text-sm mt-1">Este pedido não foi para a cozinha. Faça um novo pedido para gerar outro Pix.</p>
+                  </>
+                )}
+              </div>
+            )}
+
+            {order.status !== "cancelled" && order.payment_status !== "pending" && (() => {
               const steps = [
                 { key: "received", label: "Recebido" },
                 { key: "preparing", label: "Preparando" },

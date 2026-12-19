@@ -7,6 +7,7 @@ import { formatCurrency, formatTime } from "@/lib/utils";
 import { LayoutGrid, Users, CheckCircle, Clock, MoreVertical, Plus, Utensils, QrCode, Printer, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { QRCodeSVG } from "qrcode.react";
+import { getAdminAuthHeaders } from "@/lib/auth-fetch";
 
 interface Table {
     id: string;
@@ -77,71 +78,55 @@ export default function TablesMap() {
 
     const handleOpenTable = async (table: Table) => {
         const customerName = prompt(`Abrir Mesa ${table.number} - Nome do Cliente (Opcional):`);
-        if (customerName === null) return; // Cancelou
-
+        if (customerName === null) return;
         try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) {
-                toast.error("Sessão expirada. Faça login novamente.");
-                return;
-            }
-
-            const response = await fetch("/api/orders", {
+            const response = await fetch(`/api/admin/tables/${table.id}/open`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...(await getAdminAuthHeaders()) },
                 body: JSON.stringify({
-                    name: customerName || `Mesa ${table.number}`,
-                    deliveryType: "table",
-                    table_id: table.id,
-                    userId: user.id, // Enviar o ID do restaurante
-                    items: [],
-                    total: 0
+                    customerName: customerName || `Mesa ${table.number}`,
+                    idempotencyKey: `open-table:${table.id}:${crypto.randomUUID()}`,
                 }),
             });
-
-            if (!response.ok) {
-                const errorData = await response.json();
-                console.error("❌ Erro ao abrir mesa:", errorData);
-                throw new Error(errorData.details || errorData.error || "Erro ao abrir mesa");
-            }
-
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || "Erro ao abrir mesa");
             toast.success(`Mesa ${table.number} aberta!`);
             loadTables();
         } catch (error: any) {
-            console.error("❌ Erro completo:", error);
             toast.error(error.message || "Erro ao abrir mesa");
         }
     };
 
     const handleCloseTable = async (table: Table) => {
-        if (!confirm(`Deseja realmente fechar a Mesa ${table.number} e liberá-la?`)) return;
-
+        if (!table.current_order_id) {
+            toast.error("Mesa sem pedido aberto. Atualize a tela.");
+            return;
+        }
+        const paymentMethod = prompt("Fechar mesa — forma de pagamento: cash, card ou pix", "cash");
+        if (paymentMethod === null) return;
+        if (!["cash", "card", "pix"].includes(paymentMethod)) {
+            toast.error("Use cash, card ou pix");
+            return;
+        }
+        if (!confirm(`Fechar a Mesa ${table.number} e liberá-la?`)) return;
         try {
-            // 1. Atualizar status da mesa
-            const { error: tableError } = await supabase
-                .from("tables")
-                .update({
-                    status: "free",
-                    current_order_id: null
-                })
-                .eq("id", table.id);
-
-            if (tableError) throw tableError;
-
-            // 2. Opcional: Atualizar status do pedido para 'delivered' ou 'completed'
-            if (table.current_order_id) {
-                await supabase
-                    .from("orders")
-                    .update({ status: "delivered" })
-                    .eq("id", table.current_order_id);
-            }
-
-            toast.success(`Mesa ${table.number} liberada!`);
+            const response = await fetch(`/api/admin/tables/${table.id}/close`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...(await getAdminAuthHeaders()) },
+                body: JSON.stringify({
+                    expectedOrderId: table.current_order_id,
+                    paymentMethod,
+                    idempotencyKey: `close-table:${table.current_order_id}:${crypto.randomUUID()}`,
+                }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || "Erro ao fechar mesa");
+            toast.success(`Mesa ${table.number} fechada e liberada!`);
             setSelectedTableDetails(null);
             loadTables();
-        } catch (error) {
-            console.error("Erro ao fechar mesa:", error);
-            toast.error("Erro ao fechar mesa");
+        } catch (error: any) {
+            toast.error(error.message || "Erro ao fechar mesa");
+            loadTables();
         }
     };
 
@@ -149,43 +134,18 @@ export default function TablesMap() {
         setAddingItemId(productId);
         try {
             const product = products.find(p => p.id === productId);
-            if (!product) return;
-
-            // 1. Inserir item no pedido
-            const { error: itemError } = await supabase
-                .from("order_items")
-                .insert({
-                    order_id: orderId,
-                    product_id: productId,
-                    quantity: quantity,
-                    price: product.price
-                });
-
-            if (itemError) throw itemError;
-
-            // 2. Atualizar total do pedido
-            const { data: orderData } = await supabase.from("orders").select("total").eq("id", orderId).single();
-            const currentTotal = orderData?.total || 0;
-            const newTotal = currentTotal + (product.price * quantity);
-
-            await supabase
-                .from("orders")
-                .update({ total: newTotal })
-                .eq("id", orderId);
-
-            // 3. Baixa de Estoque
-            if (product.track_stock) {
-                const newStock = (product.stock_quantity || 0) - quantity;
-                await supabase
-                    .from("products")
-                    .update({ stock_quantity: Math.max(0, newStock) })
-                    .eq("id", productId);
-                loadProducts(); // Recarregar estoque local
-            }
-
-            toast.success(`${product.name} adicionado!`);
-
-            // Recarregar os detalhes da mesa para atualizar o total no modal
+            const response = await fetch(`/api/admin/orders/${orderId}/items`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...(await getAdminAuthHeaders()) },
+                body: JSON.stringify({
+                    productId,
+                    quantity,
+                    idempotencyKey: `table-item:${orderId}:${crypto.randomUUID()}`,
+                }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || "Erro ao adicionar item");
+            toast.success(`${product?.name || "Item"} adicionado!`);
             if (selectedTableDetails) {
                 const { data: updatedTable } = await supabase
                     .from("tables")
@@ -194,11 +154,10 @@ export default function TablesMap() {
                     .single();
                 if (updatedTable) setSelectedTableDetails(updatedTable);
             }
-
+            loadProducts();
             loadTables();
-        } catch (error) {
-            console.error("Erro ao adicionar item:", error);
-            toast.error("Erro ao adicionar item");
+        } catch (error: any) {
+            toast.error(error.message || "Erro ao adicionar item");
         } finally {
             setAddingItemId(null);
         }

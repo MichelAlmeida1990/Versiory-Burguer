@@ -5,6 +5,7 @@ import { Header } from "@/components/layout/header";
 import { formatCurrency, formatTime, getTimeAgo } from "@/lib/utils";
 import { Package, Clock, CheckCircle, Play, ChevronRight, Bell } from "lucide-react";
 import toast from "react-hot-toast";
+import { getAdminAuthHeaders } from "@/lib/auth-fetch";
 
 interface OrderItem {
     id: string;
@@ -70,7 +71,7 @@ export default function KitchenMonitor() {
                 .order("created_at", { ascending: true });
 
             if (error) throw error;
-            setOrders(data || []);
+            setOrders((data || []).filter((o: any) => !(o.payment_method === "pix" && o.payment_status === "pending")));
         } catch (error: any) {
             console.error("Erro ao carregar pedidos:", error);
             toast.error("Erro ao carregar pedidos da cozinha");
@@ -101,12 +102,15 @@ export default function KitchenMonitor() {
 
     const updateStatus = async (orderId: string, newStatus: string) => {
         try {
-            const { error } = await supabase
-                .from("orders")
-                .update({ status: newStatus })
-                .eq("id", orderId);
-
-            if (error) throw error;
+            const response = await fetch(`/api/orders/${orderId}/status`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", ...(await getAdminAuthHeaders()) },
+                body: JSON.stringify({ status: newStatus }),
+            });
+            if (!response.ok) {
+                const payload = await response.json().catch(() => ({}));
+                throw new Error(payload.error || "Erro ao atualizar status");
+            }
             toast.success(`Pedido atualizado!`);
             loadOrders();
         } catch (error: any) {

@@ -56,7 +56,17 @@ export interface PricedItem {
   options: PricedOption[];
 }
 
+export type OrderChannel = "own" | "table" | "admin" | "ifood" | "99food" | "keeta";
+
+export interface ChannelPrice {
+  product_id: string;
+  channel: OrderChannel;
+  price: number;
+  available?: boolean | null;
+}
+
 export interface PricedOrder {
+  channel: OrderChannel;
   items: PricedItem[];
   subtotal: number;
   deliveryFee: number;
@@ -88,8 +98,19 @@ export function priceOrder(params: {
   couponDiscountCents?: number;
   // Mínimo (centavos) p/ frete grátis configurado pela loja; null/0 = off.
   freeShippingMinCents?: number | null;
+  // Canal atribuído pelo servidor. Marketplace é módulo futuro: o
+  // adaptador traduz o pedido externo e precifica aqui, nunca escreve
+  // direto nas tabelas. Cupom/desconto Pix próprios só valem em "own".
+  channel?: OrderChannel;
+  channelPrices?: ChannelPrice[];
 }): PricedOrder {
   const { items, products, optionValues, deliveryType, paymentMethod } = params;
+  const channel: OrderChannel = params.channel || "own";
+  const channelPriceByProduct = new Map(
+    (params.channelPrices || [])
+      .filter((row) => row.channel === channel)
+      .map((row) => [row.product_id, row])
+  );
 
   if (!Array.isArray(items) || items.length === 0) {
     throw new PricingError("Nenhum item no pedido");
@@ -103,6 +124,15 @@ export function priceOrder(params: {
 
   let subtotalCents = 0;
   const pricedItems: PricedItem[] = [];
+  const requestedByProduct = new Map<string, number>();
+  for (const item of items) {
+    if (typeof item?.product_id === "string" && typeof item.quantity === "number") {
+      requestedByProduct.set(
+        item.product_id,
+        (requestedByProduct.get(item.product_id) || 0) + item.quantity
+      );
+    }
+  }
 
   for (const item of items) {
     const productId = typeof item?.product_id === "string" ? item.product_id : "";
@@ -110,7 +140,8 @@ export function priceOrder(params: {
     if (!product) {
       throw new PricingError("Produto não encontrado no cardápio");
     }
-    if (product.available === false) {
+    const channelPrice = channelPriceByProduct.get(product.id);
+    if (product.available === false || channelPrice?.available === false) {
       throw new PricingError(`Produto indisponível: ${product.name}`);
     }
 
@@ -127,14 +158,17 @@ export function priceOrder(params: {
     if (
       product.track_stock &&
       typeof product.stock_quantity === "number" &&
-      product.stock_quantity < quantity
+      product.stock_quantity < (requestedByProduct.get(product.id) || quantity)
     ) {
       throw new PricingError(`Estoque insuficiente: ${product.name}`, 409);
     }
 
     // Opções: só ids são aceitos; o modificador vem do banco e a opção
     // precisa pertencer a este produto e estar disponível.
-    let unitCents = toCents(product.price);
+    const basePrice = channelPrice && Number.isFinite(Number(channelPrice.price)) && Number(channelPrice.price) >= 0
+      ? Number(channelPrice.price)
+      : product.price;
+    let unitCents = toCents(basePrice);
     const pricedOptions: PricedOption[] = [];
     const requestedOptions = Array.isArray(item.options) ? item.options : [];
     const seenOptionValues = new Set<string>();
@@ -182,19 +216,21 @@ export function priceOrder(params: {
   // Frete grátis: regra da loja decidida no servidor (subtotal antes do
   // cupom). A barra "faltam R$ X" do front é só exibição.
   const freeShipping =
+    channel === "own" &&
     deliveryType === "delivery" &&
     !!params.freeShippingMinCents &&
     params.freeShippingMinCents > 0 &&
     subtotalCents >= params.freeShippingMinCents;
   const deliveryFeeCents =
     deliveryType === "delivery" && !freeShipping ? DELIVERY_FEE_CENTS : 0;
-  const couponDiscountCents = Math.max(
-    0,
-    Math.min(params.couponDiscountCents || 0, subtotalCents)
-  );
+  const couponDiscountCents = channel === "own"
+    ? Math.max(0, Math.min(params.couponDiscountCents || 0, subtotalCents))
+    : 0;
   const grossCents = subtotalCents + deliveryFeeCents - couponDiscountCents;
   const pixDiscountCents =
-    paymentMethod === "pix" ? Math.round(grossCents * PIX_DISCOUNT_RATE) : 0;
+    channel === "own" && paymentMethod === "pix"
+      ? Math.round(grossCents * PIX_DISCOUNT_RATE)
+      : 0;
   const discountCents = couponDiscountCents + pixDiscountCents;
   const totalCents = grossCents - pixDiscountCents;
 
@@ -212,6 +248,7 @@ export function priceOrder(params: {
   }
 
   return {
+    channel,
     items: pricedItems,
     subtotal: toReais(subtotalCents),
     deliveryFee: toReais(deliveryFeeCents),

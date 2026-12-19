@@ -27,11 +27,16 @@ export async function PUT(
       customer_phone,
       customer_email,
       delivery_address,
-      total,
-      delivery_fee,
-      payment_method,
       status,
     } = body;
+    // Total, taxa e forma de pagamento são do servidor/pagamento:
+    // edição crua pelo admin quebraria Pix, canal e conciliação.
+    if (body.total !== undefined || body.delivery_fee !== undefined || body.payment_method !== undefined) {
+      return NextResponse.json(
+        { error: "Total, taxa e pagamento não são editáveis diretamente" },
+        { status: 409 }
+      );
+    }
 
     if (
       status !== undefined &&
@@ -44,10 +49,20 @@ export async function PUT(
     // Buscar pedido atual para verificar mudança de status
     const { data: currentOrder } = await supabaseAdmin
       .from("orders")
-      .select("status")
+      .select("status, payment_method, payment_status")
       .eq("id", orderId)
       .single();
 
+    if (
+      status && !["pending", "cancelled"].includes(status) &&
+      currentOrder?.payment_method === "pix" &&
+      currentOrder?.payment_status === "pending"
+    ) {
+      return NextResponse.json(
+        { error: "Aguardando pagamento Pix" },
+        { status: 409 }
+      );
+    }
     // Atualizar pedido
     const { data: updatedOrder, error: updateError } = await supabaseAdmin
       .from("orders")
@@ -56,9 +71,6 @@ export async function PUT(
         customer_phone,
         customer_email,
         delivery_address,
-        total,
-        delivery_fee,
-        payment_method,
         status,
         updated_at: new Date().toISOString(),
       })
@@ -106,7 +118,7 @@ export async function DELETE(
     // Primeiro, verificar se o pedido existe
     const { data: existingOrder, error: checkError } = await supabaseAdmin
       .from("orders")
-      .select("id")
+      .select("id, payment_status, inventory_restored_at")
       .eq("id", orderId)
       .single();
 
@@ -117,6 +129,19 @@ export async function DELETE(
       );
     }
 
+    if (existingOrder.payment_status === "paid") {
+      return NextResponse.json(
+        { error: "Pedido pago não pode ser apagado; use estorno/cancelamento registrado" },
+        { status: 409 }
+      );
+    }
+    if (!existingOrder.inventory_restored_at) {
+      const { error: restoreError } = await supabaseAdmin.rpc("expire_pix_order", {
+        p_order_id: orderId,
+        p_reason: "cancelled",
+      });
+      if (restoreError) throw restoreError;
+    }
     // Deletar pedido (os order_items serão deletados automaticamente por CASCADE)
     const { data, error: deleteError } = await supabaseAdmin
       .from("orders")

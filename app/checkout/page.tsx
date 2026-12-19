@@ -15,7 +15,7 @@ import { useStoreSettings } from "@/lib/store-settings";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, getTotal, clearCart, tableId, deliveryType: cartDeliveryType,
+  const { items, getTotal, clearCart, deliveryType: cartDeliveryType,
     setDeliveryType: setCartDeliveryType, coupon: appliedCoupon } = useCartStore();
   const { freeShippingMin } = useStoreSettings();
   const [cepLoading, setCepLoading] = useState(false);
@@ -31,16 +31,10 @@ export default function CheckoutPage() {
     city: "",
     zipCode: "",
     paymentMethod: "pix" as "card" | "pix" | "cash",
-    deliveryType: tableId ? "table" : cartDeliveryType as any,
+    deliveryType: cartDeliveryType as any,
   });
 
-  useEffect(() => {
-    setMounted(true);
-    // Auto-preencher se for mesa
-    if (tableId) {
-      setFormData(prev => ({ ...prev, deliveryType: "table" }));
-    }
-  }, [tableId]);
+  useEffect(() => { setMounted(true); }, []);
 
   const subtotal = mounted ? getTotal() : 0;
   const freeShipping = formData.deliveryType === "delivery" && !!freeShippingMin && subtotal >= freeShippingMin;
@@ -102,44 +96,46 @@ export default function CheckoutPage() {
     }
 
     try {
-      // Identificar o restaurante baseado nos produtos
-      let restaurantId = null;
-      const hasProductsFromRestaurant = items.some(item => item.product.restaurant_id);
-      
-      if (hasProductsFromRestaurant) {
-        // Se tem produtos com restaurant_id, usar o restaurante do primeiro produto encontrado
-        const productWithRestaurant = items.find(item => item.product.restaurant_id);
-        restaurantId = productWithRestaurant?.product.restaurant_id;
-      } else {
-        // Se todos são produtos antigos, usar o UUID do demo
-        restaurantId = "f5f457d9-821e-4a21-9029-e181b1bee792";
+      // Idempotência estável por tentativa: duplo clique/retry reaproveita
+      // o mesmo pedido e a mesma cobrança, sem baixar estoque de novo.
+      const storageKey = "versiory-eats-checkout-key";
+      let checkoutIdempotencyKey = sessionStorage.getItem(storageKey);
+      if (!checkoutIdempotencyKey) {
+        checkoutIdempotencyKey = `checkout:${crypto.randomUUID()}`;
+        sessionStorage.setItem(storageKey, checkoutIdempotencyKey);
       }
-
-      // Criar pedido no Supabase
-      const response = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...formData,
-          // Só ids e quantidades: preço/total/taxa/desconto são
-          // recalculados no servidor a partir do catálogo.
-          items: items.map(item => ({
-            product_id: item.product.id,
-            quantity: item.quantity,
-            options: (item.selectedOptions || []).map(opt => ({
-              option_id: opt.option_id,
-              option_value_id: opt.option_value_id,
+      let response: Response | null = null;
+      let result: any = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        response = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...formData,
+            items: items.map(item => ({
+              product_id: item.product.id,
+              quantity: item.quantity,
+              options: (item.selectedOptions || []).map(opt => ({
+                option_id: opt.option_id,
+                option_value_id: opt.option_value_id,
+              })),
+              observation: item.observations || null,
             })),
-            observation: item.observations || null,
-          })),
-          total: formData.paymentMethod === "pix" ? Math.round(total * 0.95 * 100) / 100 : total,
-          couponCode: appliedCoupon?.code || null,
-          table_id: tableId,
-          userId: restaurantId, // Enviar o ID do restaurante para a API
-        }),
-      });
-
-      const result = await response.json();
+            total: formData.paymentMethod === "pix" ? Math.round(total * 0.95 * 100) / 100 : total,
+            couponCode: appliedCoupon?.code || null,
+            checkoutIdempotencyKey,
+          }),
+        });
+        result = await response.json();
+        if (result?.code !== "checkout_attempt_terminal") break;
+        // Tentativa anterior expirou/cancelou e já restaurou estoque e
+        // cupom: descarta a chave e tenta uma única vez com chave nova.
+        sessionStorage.removeItem(storageKey);
+        if (attempt === 1) break;
+        checkoutIdempotencyKey = `checkout:${crypto.randomUUID()}`;
+        sessionStorage.setItem(storageKey, checkoutIdempotencyKey);
+      }
+      if (!response) throw new Error("Erro ao criar pedido");
 
       if (!response.ok || result.error) {
         throw new Error(result.error || "Erro ao criar pedido");
@@ -193,11 +189,15 @@ export default function CheckoutPage() {
         localStorage.setItem('lastOrderPhone', formData.phone);
       }
 
-      // Limpar carrinho antes de redirecionar
+      sessionStorage.removeItem("versiory-eats-checkout-key");
       clearCart();
 
       // Mostrar mensagem de sucesso
-      toast.success("Pedido realizado com sucesso!");
+      toast.success(
+        formData.paymentMethod === "pix"
+          ? "Pedido criado — pague o Pix para a loja preparar"
+          : "Pedido realizado com sucesso!"
+      );
 
       // Aguardar um pouco antes de redirecionar para garantir que o toast apareça
       await new Promise(resolve => setTimeout(resolve, 500));
@@ -228,26 +228,14 @@ export default function CheckoutPage() {
             {/* Tipo de Entrega */}
             <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-4 md:p-6">
               <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">
-                {tableId ? "Sua Localização" : "Tipo de Entrega"}
+                Tipo de Entrega
               </h2>
-              {tableId ? (
-                <div className="bg-green-600/20 border border-green-500 rounded-lg p-4 flex items-center gap-3">
-                  <div className="w-10 h-10 bg-green-600 rounded-full flex items-center justify-center font-bold">
-                    {tableId.substring(0, 2)}
-                  </div>
-                  <div>
-                    <p className="font-bold">Mesa Identificada</p>
-                    <p className="text-sm text-gray-600">Seu pedido será entregue diretamente na sua mesa.</p>
-                  </div>
-                </div>
-              ) : (
-                <div onClickCapture={() => setTimeout(() => {
-                  const t = useCartStore.getState().deliveryType;
-                  setFormData((prev) => ({ ...prev, deliveryType: t }));
-                }, 0)}>
-                  <DeliveryToggle className="max-w-md" />
-                </div>
-              )}
+              <div onClickCapture={() => setTimeout(() => {
+                const t = useCartStore.getState().deliveryType;
+                setFormData((prev) => ({ ...prev, deliveryType: t }));
+              }, 0)}>
+                <DeliveryToggle className="max-w-md" />
+              </div>
             </div>
 
             {/* Dados Pessoais */}
@@ -406,7 +394,7 @@ export default function CheckoutPage() {
                     }
                     className="mr-3"
                   />
-                  <span className="font-medium">PIX (5% de desconto)</span>
+                  <span className="font-medium">PIX online (5% de desconto) — QR Code na próxima tela</span>
                 </label>
                 <label className="flex items-center p-4 bg-gray-50 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-100">
                   <input
@@ -418,7 +406,7 @@ export default function CheckoutPage() {
                     }
                     className="mr-3"
                   />
-                  <span className="font-medium">Cartão de Crédito/Débito</span>
+                  <span className="font-medium">Cartão na entrega</span>
                 </label>
                 <label className="flex items-center p-4 bg-gray-50 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-100">
                   <input
