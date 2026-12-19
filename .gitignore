@@ -42,3 +42,9 @@ next-env.d.ts
 
 
 
+
+# copias/backups locais
+* - Copia/
+_backups/
+.history/
+*.backup

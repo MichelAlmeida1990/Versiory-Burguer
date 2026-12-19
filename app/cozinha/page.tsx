@@ -51,12 +51,9 @@ export default function CozinhaPage() {
 
   const loadOrders = async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        setOrders([]);
-        return;
-      }
-
+      // orders.user_id é o cliente (ou null em pedido guest) — nunca filtrar
+      // pelo usuário logado aqui, senão a cozinha não vê pedido nenhum.
+      // Quem protege a leitura é o RLS (admin) + AuthGuard da página.
       const { data, error } = await supabase
         .from("orders")
         .select(`
@@ -70,7 +67,6 @@ export default function CozinhaPage() {
             )
           )
         `)
-        .eq("user_id", user.id)
         .in("status", ["pending", "confirmed", "preparing", "ready"])
         .order("created_at", { ascending: true });
 

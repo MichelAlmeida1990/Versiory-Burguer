@@ -1,6 +1,6 @@
 # 🍽️ Versiory Eats - Sistema Completo de Pedidos Online
 
-Sistema completo de cardápio digital e gestão de pedidos para restaurantes, desenvolvido com Next.js 15, TypeScript, Tailwind CSS e Supabase.
+Sistema completo de cardápio digital e gestão de pedidos para restaurantes, desenvolvido com Next.js 14, TypeScript, Tailwind CSS e Supabase.
 
 ## ✨ Funcionalidades
 
@@ -12,7 +12,7 @@ Sistema completo de cardápio digital e gestão de pedidos para restaurantes, de
 - ✅ Acompanhamento de pedidos em tempo real
 - ✅ Cupons de desconto
 - ✅ Taxa de entrega por bairro
-- ✅ Múltiplos métodos de pagamento (PIX, Cartão, Dinheiro)
+- ✅ Seleção de método de pagamento no checkout (Pix, cartão ou dinheiro na entrega/retirada — sem gateway online nesta versão; integração Mercado Pago/Asaas é o próximo passo)
 
 ### 🛠️ Painel Admin
 - ✅ Dashboard com estatísticas
@@ -29,7 +29,7 @@ Sistema completo de cardápio digital e gestão de pedidos para restaurantes, de
 
 ## 🚀 Tecnologias
 
-- **Frontend**: Next.js 15 (App Router), React 18, TypeScript
+- **Frontend**: Next.js 14 (App Router), React 18, TypeScript
 - **Styling**: Tailwind CSS
 - **State Management**: Zustand
 - **Backend**: Supabase (PostgreSQL + Real-time)
@@ -51,11 +51,7 @@ npm install
 
 3. Configure as variáveis de ambiente:
 
-Crie um arquivo `.env.local` na raiz do projeto e adicione:
-```env
-NEXT_PUBLIC_SUPABASE_URL=sua_url_do_supabase
-NEXT_PUBLIC_SUPABASE_ANON_KEY=sua_chave_anonima_do_supabase
-```
+Copie `.env.example` para `.env.local` e preencha URL, anon key e service-role do seu projeto Supabase. Nunca commite chaves reais.
 
 4. Configure o banco de dados no Supabase:
 
@@ -132,3 +128,16 @@ Este projeto é para demonstração e portfólio.
 
 Desenvolvido para demonstração de habilidades em desenvolvimento full-stack.
 
+
+## 🧪 Testes
+
+```bash
+npm test        # Vitest (pricing, cupons, tokens, retenção, admin)
+npm run build   # build de produção
+```
+
+## 🎬 Demo
+
+Demo pública: em preparação (deploy Vercel com restaurante fictício e dados seed).
+Roteiro de teste de 2 minutos: home → cardápio → adicionar item → carrinho →
+checkout (entrega/retirada/mesa) → pedido aparece no admin e na cozinha (KDS).
