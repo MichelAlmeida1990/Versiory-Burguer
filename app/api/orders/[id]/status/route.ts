@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { ensureRepurchaseCoupon } from "@/lib/retention-server";
+import { expireOrder, reconcilePixPayment } from "@/lib/payment-server";
 
 const ALLOWED_STATUSES = [
   "pending",
@@ -33,6 +34,38 @@ export async function PATCH(
       !ALLOWED_STATUSES.includes(status as (typeof ALLOWED_STATUSES)[number])
     ) {
       return NextResponse.json({ error: "Status inválido" }, { status: 400 });
+    }
+
+    const { data: current } = await supabaseAdmin
+      .from("orders").select("*").eq("id", orderId).maybeSingle();
+    if (!current) {
+      return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
+    }
+    if (current.payment_method === "pix" && current.payment_status === "pending") {
+      await reconcilePixPayment(current, true).catch(() => null);
+      const { data: refreshed } = await supabaseAdmin
+        .from("orders").select("*").eq("id", orderId).maybeSingle();
+      if (refreshed) Object.assign(current, refreshed);
+    }
+    if (
+      current.payment_method === "pix" &&
+      current.payment_status === "pending" &&
+      !["pending", "cancelled"].includes(status)
+    ) {
+      return NextResponse.json(
+        { error: "Aguardando pagamento Pix — pedido ainda não vai para a cozinha" },
+        { status: 409 }
+      );
+    }
+    if (status === "cancelled" && current.payment_status === "pending") {
+      const result = await expireOrder(orderId, "cancelled");
+      return NextResponse.json({ success: true, data: result.order, repurchase_coupon: null });
+    }
+    if (status === "cancelled" && current.payment_status === "paid") {
+      return NextResponse.json(
+        { error: "Pedido pago: cancele pelo fluxo de estorno, não pelo status" },
+        { status: 409 }
+      );
     }
 
     const { data, error } = await supabaseAdmin

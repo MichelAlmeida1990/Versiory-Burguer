@@ -146,6 +146,11 @@ export const useCartStore = create<CartStore>()(
     }),
     {
       name: 'cart-storage',
+      partialize: (state) => ({
+        items: state.items,
+        deliveryType: state.deliveryType,
+        coupon: state.coupon,
+      }),
       // Isolar carrinho por cliente
       storage: {
         getItem: (name) => {

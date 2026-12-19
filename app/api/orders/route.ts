@@ -5,9 +5,15 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { CouponError } from "@/lib/coupons";
 import {
   fetchFreeShippingMinCents,
-  registerCouponRedemption,
   resolveCouponDiscount,
 } from "@/lib/coupon-server";
+import { mercadoPagoConfig, PaymentConfigError, PIX_EXPIRY_MINUTES } from "@/lib/mercado-pago";
+import {
+  ensurePixPayment,
+  latestPayment,
+  publicPayment,
+  reconcilePixPayment,
+} from "@/lib/payment-server";
 import {
   ensureRepurchaseCoupon,
   fetchOrderReview,
@@ -17,13 +23,24 @@ import {
 // Enriquece o pedido p/ acompanhamento: WhatsApp da loja, ETA
 // cadastrado, avaliação existente e cupom de recompra (se entregue).
 async function enrichOrder(order: any) {
+  let current = order;
+  let payment = null;
+  if (current.payment_method === "pix" && current.payment_status === "pending") {
+    payment = await reconcilePixPayment(current).catch(() => null);
+    const { data } = await supabaseAdmin.from("orders").select("*").eq("id", current.id).maybeSingle();
+    if (data) current = { ...current, ...data };
+  }
+  if (!payment && current.payment_method === "pix") {
+    payment = await latestPayment(current.id).catch(() => null);
+  }
   const [settings, review, repurchaseCoupon] = await Promise.all([
     fetchRetentionSettings(),
-    fetchOrderReview(order.id),
-    ensureRepurchaseCoupon(order),
+    fetchOrderReview(current.id),
+    ensureRepurchaseCoupon(current),
   ]);
   return {
-    ...order,
+    ...current,
+    payment: publicPayment(payment),
     store_whatsapp: settings.whatsappNumber,
     eta_min_minutes: settings.etaMinMinutes,
     eta_max_minutes: settings.etaMaxMinutes,
@@ -37,193 +54,259 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const {
       name, phone, email, address, complement, neighborhood, city, zipCode,
-      paymentMethod, deliveryType, items, total, table_id, userId, couponCode,
+      paymentMethod, deliveryType, items, total, table_id, couponCode,
+      checkoutIdempotencyKey,
     } = body;
 
-    const isTableOpening = Boolean(table_id) && (!items || items.length === 0);
-    if ((!items || items.length === 0) && !table_id) {
+    // Abertura de mesa não é mais aceita pelo endpoint público nem com
+    // userId confiado do navegador: mesa é operação admin transacional.
+    if (table_id || deliveryType === "table") {
+      return NextResponse.json(
+        { error: "Pedido de mesa deve ser aberto pelo painel da loja" },
+        { status: 403 }
+      );
+    }
+    if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: "Nenhum item no pedido" }, { status: 400 });
     }
 
-    const effectiveDeliveryType = deliveryType || (table_id ? "table" : "delivery");
+    const effectiveDeliveryType = deliveryType || "delivery";
     const effectivePaymentMethod = paymentMethod || "cash";
-    if (!["delivery", "pickup", "table"].includes(effectiveDeliveryType)) {
+    if (!["delivery", "pickup"].includes(effectiveDeliveryType)) {
       return NextResponse.json({ error: "Tipo de entrega inválido" }, { status: 400 });
     }
     if (!["card", "pix", "cash"].includes(effectivePaymentMethod)) {
       return NextResponse.json({ error: "Forma de pagamento inválida" }, { status: 400 });
     }
+    const idempotencyKey =
+      typeof checkoutIdempotencyKey === "string" && /^[A-Za-z0-9._:-]{8,120}$/.test(checkoutIdempotencyKey)
+        ? checkoutIdempotencyKey
+        : null;
+    if (!idempotencyKey) {
+      return NextResponse.json({ error: "Chave de idempotência inválida" }, { status: 400 });
+    }
 
-    // Precificação no servidor: preço/total/taxa/desconto do cliente são
-    // ignorados (total declarado divergente = 409). Só ids e quantidades
-    // são aceitos; valores vêm do catálogo.
-    let priced: any = { items: [], subtotal: 0, deliveryFee: 0, discount: 0, couponDiscount: 0, freeShipping: false, total: 0 };
-    let appliedCoupon: { id: string; code: string; phone: string } | null = null;
-    if (!isTableOpening) {
-      const productIds = [...new Set((items as any[]).map((i) => i?.product_id).filter((v) => typeof v === "string"))];
-      const { data: products, error: productsError } = await supabaseAdmin
-        .from("products")
-        .select("id, name, price, available, track_stock, stock_quantity")
-        .in("id", productIds);
-      if (productsError) {
-        console.error("Erro ao buscar produtos:", productsError);
-        return NextResponse.json({ error: "Erro ao buscar informações dos produtos" }, { status: 500 });
+    // Replay do checkout: mesmo pedido, sem baixar estoque/cupom de novo.
+    const { data: existing } = await supabaseAdmin
+      .from("orders")
+      .select("*")
+      .eq("checkout_idempotency_key", idempotencyKey)
+      .maybeSingle();
+    if (existing) {
+      const terminal =
+        existing.status === "cancelled" ||
+        ["expired", "cancelled", "refunded"].includes(existing.payment_status || "");
+      if (terminal) {
+        // Tentativa morta não volta como sucesso: o cliente descarta a
+        // chave e faz uma tentativa nova (estoque/cupom já restaurados).
+        return NextResponse.json(
+          {
+            error: "Pedido expirado. Faça um novo pedido.",
+            code: "checkout_attempt_terminal",
+            id: existing.id,
+          },
+          { status: 409 }
+        );
       }
-
-      const optionValueIds = [...new Set((items as any[]).flatMap((i) =>
-        (Array.isArray(i?.options) ? i.options : []).map((o: any) => o?.option_value_id).filter((v: any) => typeof v === "string")))];
-      let optionValues: any[] = [];
-      if (optionValueIds.length > 0) {
-        const { data, error } = await supabaseAdmin
-          .from("product_option_values")
-          .select("id, option_id, name, price_modifier, available, product_options!inner(product_id, name)")
-          .in("id", optionValueIds);
-        if (error) {
-          console.error("Erro ao buscar opções:", error);
-          return NextResponse.json({ error: "Erro ao buscar informações das opções" }, { status: 500 });
+      let payment = null;
+      if (existing.payment_method === "pix" && existing.payment_status === "pending") {
+        try {
+          payment = await ensurePixPayment(existing);
+        } catch (e: any) {
+          const { data: refreshed } = await supabaseAdmin
+            .from("orders").select("*").eq("id", existing.id).maybeSingle();
+          const nowTerminal =
+            refreshed?.status === "cancelled" ||
+            ["expired", "cancelled", "refunded"].includes(refreshed?.payment_status || "");
+          return NextResponse.json(
+            {
+              error: e?.message || "Pix online indisponível no momento",
+              ...(nowTerminal ? { code: "checkout_attempt_terminal", id: existing.id } : {}),
+            },
+            { status: e?.status || 502 }
+          );
         }
-        optionValues = (data || []).map((v: any) => ({
-          ...v,
-          product_id: v.product_options?.product_id,
-          option_name: v.product_options?.name ?? null,
-        }));
+      } else if (existing.payment_method === "pix") {
+        payment = await latestPayment(existing.id).catch(() => null);
       }
+      return NextResponse.json({
+        success: true, duplicate: true, id: existing.id,
+        order: { ...existing, payment: publicPayment(payment) },
+      });
+    }
 
+    // Pix fail-closed ANTES de precificar/baixar estoque/queimar cupom.
+    if (effectivePaymentMethod === "pix") {
       try {
-        // Cupom e frete grátis: regra conferida no servidor. Primeiro
-        // precifica sem cupom p/ conhecer o subtotal real, valida o
-        // cupom contra ele e reprecifica com o desconto.
-        const freeShippingMinCents = await fetchFreeShippingMinCents();
-        const base = priceOrder({
-          items, products: products || [], optionValues,
-          deliveryType: effectiveDeliveryType,
-          paymentMethod: effectivePaymentMethod,
-          freeShippingMinCents,
-        });
-        let couponDiscountCents = 0;
-        if (couponCode) {
-          const resolved = await resolveCouponDiscount({
-            code: couponCode,
-            phone,
-            subtotalCents: Math.round(base.subtotal * 100),
-          });
-          couponDiscountCents = resolved.discountCents;
-          appliedCoupon = {
-            id: resolved.coupon.id,
-            code: resolved.coupon.code,
-            phone: resolved.phone,
-          };
-        }
-        priced = priceOrder({
-          items, products: products || [], optionValues,
-          deliveryType: effectiveDeliveryType,
-          paymentMethod: effectivePaymentMethod,
-          clientTotal: total,
-          couponDiscountCents,
-          freeShippingMinCents,
-        });
+        mercadoPagoConfig();
       } catch (e) {
-        if (e instanceof PricingError || e instanceof CouponError) {
+        if (e instanceof PaymentConfigError) {
           return NextResponse.json({ error: e.message }, { status: e.status });
         }
         throw e;
       }
     }
 
-    const fullAddress = [address, complement, neighborhood, city, zipCode].filter(Boolean).join(", ");
-
-    const orderPayload: any = {
-      customer_name: name || (table_id ? `Mesa ${String(table_id).substring(0, 4)}` : "Cliente"),
-      customer_phone: phone || null,
-      customer_email: email || null,
-      delivery_address: fullAddress,
-      payment_method: effectivePaymentMethod,
-      delivery_type: effectiveDeliveryType,
-      total: priced.total,
-      delivery_fee: priced.deliveryFee,
-      status: "pending",
-      table_id: table_id || null,
-      user_id: userId || null,
-      coupon_code: appliedCoupon?.code || null,
-      discount: priced.discount || 0,
-    };
-    let { data: order, error: orderError } = await supabaseAdmin
-      .from("orders")
-      .insert(orderPayload)
-      .select()
-      .single();
-    // Migration CONVERSAO_V1 ainda não aplicada: colunas coupon_code/
-    // discount não existem — grava sem elas em vez de quebrar o pedido.
-    if (orderError && /coupon_code|discount/.test(orderError.message || "")) {
-      const { coupon_code, discount, ...legacyPayload } = orderPayload;
-      ({ data: order, error: orderError } = await supabaseAdmin
-        .from("orders")
-        .insert(legacyPayload)
-        .select()
-        .single());
+    const productIds = [...new Set(items.map((i: any) => i?.product_id).filter((v: any) => typeof v === "string"))];
+    const { data: products, error: productsError } = await supabaseAdmin
+      .from("products")
+      .select("id, name, price, available, track_stock, stock_quantity")
+      .in("id", productIds);
+    if (productsError) {
+      return NextResponse.json({ error: "Erro ao buscar informações dos produtos" }, { status: 500 });
     }
 
-    if (orderError) {
-      console.error("Erro ao criar pedido:", orderError);
+    const optionValueIds = [...new Set(items.flatMap((i: any) =>
+      (Array.isArray(i?.options) ? i.options : []).map((o: any) => o?.option_value_id).filter((v: any) => typeof v === "string")))];
+    let optionValues: any[] = [];
+    if (optionValueIds.length > 0) {
+      const { data, error } = await supabaseAdmin
+        .from("product_option_values")
+        .select("id, option_id, name, price_modifier, available, product_options!inner(product_id, name)")
+        .in("id", optionValueIds);
+      if (error) {
+        return NextResponse.json({ error: "Erro ao buscar informações das opções" }, { status: 500 });
+      }
+      optionValues = (data || []).map((v: any) => ({
+        ...v,
+        product_id: v.product_options?.product_id,
+        option_name: v.product_options?.name ?? null,
+      }));
+    }
+
+    const { data: channelPrices } = await supabaseAdmin
+      .from("product_channel_prices")
+      .select("product_id, channel, price, available")
+      .eq("channel", "own")
+      .in("product_id", productIds);
+
+    let priced: any;
+    let appliedCoupon: { id: string; code: string; phone: string } | null = null;
+    try {
+      const freeShippingMinCents = await fetchFreeShippingMinCents();
+      const base = priceOrder({
+        items, products: products || [], optionValues,
+        deliveryType: effectiveDeliveryType,
+        paymentMethod: effectivePaymentMethod,
+        freeShippingMinCents,
+        channel: "own",
+        channelPrices: channelPrices || [],
+      });
+      let couponDiscountCents = 0;
+      if (couponCode) {
+        const resolved = await resolveCouponDiscount({
+          code: couponCode,
+          phone,
+          subtotalCents: Math.round(base.subtotal * 100),
+        });
+        couponDiscountCents = resolved.discountCents;
+        appliedCoupon = {
+          id: resolved.coupon.id,
+          code: resolved.coupon.code,
+          phone: resolved.phone,
+        };
+      }
+      priced = priceOrder({
+        items, products: products || [], optionValues,
+        deliveryType: effectiveDeliveryType,
+        paymentMethod: effectivePaymentMethod,
+        clientTotal: total,
+        couponDiscountCents,
+        freeShippingMinCents,
+        channel: "own",
+        channelPrices: channelPrices || [],
+      });
+    } catch (e) {
+      if (e instanceof PricingError || e instanceof CouponError) {
+        return NextResponse.json({ error: e.message }, { status: e.status });
+      }
+      throw e;
+    }
+
+    const fullAddress = [address, complement, neighborhood, city, zipCode].filter(Boolean).join(", ");
+    const isPix = effectivePaymentMethod === "pix";
+    const paymentExpiresAt = isPix
+      ? new Date(Date.now() + PIX_EXPIRY_MINUTES * 60_000).toISOString()
+      : null;
+
+    const { data: created, error: createError } = await supabaseAdmin.rpc(
+      "create_order_transaction",
+      {
+        p_order: {
+          user_id: null,
+          customer_name: name || "Cliente",
+          customer_phone: phone || null,
+          customer_email: email || null,
+          delivery_address: fullAddress,
+          payment_method: effectivePaymentMethod,
+          delivery_type: effectiveDeliveryType,
+          total: priced.total,
+          delivery_fee: priced.deliveryFee,
+          status: "pending",
+          table_id: null,
+          coupon_code: appliedCoupon?.code || null,
+          discount: priced.discount || 0,
+          source_channel: "own",
+          payment_status: isPix ? "pending" : "not_required",
+          payment_expires_at: paymentExpiresAt,
+          checkout_idempotency_key: idempotencyKey,
+        },
+        p_items: priced.items,
+        p_coupon: appliedCoupon
+          ? { coupon_id: appliedCoupon.id, phone: appliedCoupon.phone }
+          : null,
+      }
+    );
+    if (createError) {
+      const message = createError.message || "";
+      if (/insufficient_stock/.test(message)) {
+        return NextResponse.json({ error: "Estoque insuficiente" }, { status: 409 });
+      }
+      if (/product_unavailable/.test(message)) {
+        return NextResponse.json({ error: "Produto indisponível" }, { status: 409 });
+      }
+      if (/coupon_limit_reached/.test(message)) {
+        return NextResponse.json({ error: "Cupom já utilizado neste telefone" }, { status: 409 });
+      }
+      if (/coupon_unavailable/.test(message)) {
+        return NextResponse.json({ error: "Cupom indisponível" }, { status: 409 });
+      }
+      console.error("Erro ao criar pedido transacional:", createError);
       return NextResponse.json(
-        { error: "Erro ao criar pedido", details: orderError.message, hint: orderError.hint, code: orderError.code },
-        { status: 500 }
+        { error: "Erro ao criar pedido — aplique supabase/PIX_CANAL_MESAS_V1.sql" },
+        { status: 503 }
       );
     }
 
-    if (appliedCoupon) {
-      await registerCouponRedemption({
-        couponId: appliedCoupon.id,
-        phone: appliedCoupon.phone,
-        orderId: order.id,
-      });
-    }
-
-    if (table_id) {
-      await supabaseAdmin.from("tables").update({ status: "occupied", current_order_id: order.id }).eq("id", table_id);
-    }
-
-    if (priced.items.length > 0) {
-      const { data: insertedItems, error: itemsError } = await supabaseAdmin
-        .from("order_items")
-        .insert(priced.items.map((item: any) => ({
-          order_id: order.id,
-          product_id: item.product_id,
-          quantity: item.quantity,
-          price: item.price,
-          observations: item.observations,
-        })))
-        .select("id, product_id");
-
-      if (itemsError) {
-        console.error("Erro ao inserir itens do pedido:", itemsError);
-      } else if (insertedItems) {
-        // Opções escolhidas, com modificador do banco (não do cliente)
-        const optionRows = priced.items.flatMap((item: any, idx: number) =>
-          item.options.map((opt: any) => ({ order_item_id: insertedItems[idx]?.id, ...opt }))
-        ).filter((r: any) => r.order_item_id);
-        if (optionRows.length > 0) {
-          const { error: optError } = await supabaseAdmin.from("order_item_options").insert(optionRows);
-          if (optError) console.error("Erro ao inserir opções do pedido:", optError);
-        }
+    const order = created.order;
+    let payment = null;
+    if (isPix && order.payment_status === "pending") {
+      try {
+        payment = await ensurePixPayment(order);
+      } catch (e: any) {
+        const { data: refreshed } = await supabaseAdmin
+          .from("orders").select("*").eq("id", order.id).maybeSingle();
+        const nowTerminal =
+          refreshed?.status === "cancelled" ||
+          ["expired", "cancelled", "refunded"].includes(refreshed?.payment_status || "");
+        return NextResponse.json(
+          {
+            error: e?.message || "Pix online indisponível no momento",
+            ...(nowTerminal ? { code: "checkout_attempt_terminal", id: order.id } : {}),
+          },
+          { status: e?.status || 502 }
+        );
       }
-
-      // Baixa de estoque (quantidade já validada na precificação)
-      for (const item of priced.items as any[]) {
-        try {
-          const { data: productData } = await supabaseAdmin
-            .from("products").select("track_stock, stock_quantity").eq("id", item.product_id).single();
-          if (productData?.track_stock) {
-            const newQuantity = Math.max(0, (productData.stock_quantity || 0) - item.quantity);
-            await supabaseAdmin.from("products").update({ stock_quantity: newQuantity }).eq("id", item.product_id);
-          }
-        } catch (stockError) {
-          console.error("Erro ao atualizar estoque do produto:", item.product_id, stockError);
-        }
-      }
+    } else if (isPix) {
+      payment = await latestPayment(order.id).catch(() => null);
     }
 
-    return NextResponse.json({ success: true, id: order.id, order });
+    return NextResponse.json({
+      success: true,
+      duplicate: Boolean(created.duplicate),
+      id: order.id,
+      order: { ...order, payment: publicPayment(payment) },
+    });
   } catch (error) {
     console.error("Erro no servidor:", error);
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 });

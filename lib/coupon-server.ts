@@ -47,11 +47,21 @@ export async function resolveCouponDiscount(params: {
 
   let usesByPhone = 0;
   if (data && data.max_uses_per_phone !== null && phone) {
-    const { count } = await supabaseAdmin
+    // Resgate restaurado por Pix expirado/cancelado não queima o cupom.
+    let query = supabaseAdmin
       .from("coupon_redemptions")
       .select("id", { count: "exact", head: true })
       .eq("coupon_id", data.id)
-      .eq("phone", phone);
+      .eq("phone", phone)
+      .is("restored_at", null);
+    let { count, error: countError } = await query;
+    if (countError) {
+      ({ count } = await supabaseAdmin
+        .from("coupon_redemptions")
+        .select("id", { count: "exact", head: true })
+        .eq("coupon_id", data.id)
+        .eq("phone", phone));
+    }
     usesByPhone = count || 0;
   }
   if (data && data.max_uses_per_phone !== null && !phone) {

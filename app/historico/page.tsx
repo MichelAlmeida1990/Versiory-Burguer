@@ -57,7 +57,6 @@ export default function HistoricoPage() {
             products (name)
           )
         `)
-        .eq("user_id", userId) // 🔒 FILTRO DE SEGURANÇA
         .in("status", ["delivered", "cancelled"])
         .order("created_at", { ascending: false });
 

@@ -50,9 +50,12 @@ export default function Home() {
   const router = useRouter();
   const storeSettings = useStoreSettings();
   const eta = etaLabel(storeSettings.etaMinMinutes, storeSettings.etaMaxMinutes);
-  const storeWhatsApp =
-    buildWhatsAppLink(storeSettings.whatsappNumber, "Olá! Quero fazer um pedido.") ||
-    "https://wa.me/5511959917953";
+  // Sem WhatsApp cadastrado da loja, o botão some — nenhum número
+  // hardcoded/fallback é exibido como se fosse da loja.
+  const storeWhatsApp = buildWhatsAppLink(
+    storeSettings.whatsappNumber,
+    "Olá! Quero fazer um pedido."
+  );
 
   useEffect(() => {
     loadData();
@@ -214,6 +217,7 @@ export default function Home() {
                 <span className="text-gray-500">({rating.count})</span>
               </span>
             )}
+            {storeWhatsApp && (
             <a
               href={storeWhatsApp}
               target="_blank"
@@ -223,6 +227,7 @@ export default function Home() {
               <MessageCircle className="w-5 h-5" />
               Falar com a loja
             </a>
+            )}
           </div>
 
           {staleCart && cartItems.length > 0 && (
@@ -387,8 +392,9 @@ export default function Home() {
           <div>
             <p className="font-bold text-gray-900">Versiory Eats</p>
             <p className="text-sm text-gray-600 mt-1">
-              Pagamento na entrega: Pix, cartão ou dinheiro.
+              Pix online no canal próprio, ou cartão/dinheiro na entrega.
             </p>
+            {storeWhatsApp && (
             <a
               href={storeWhatsApp}
               target="_blank"
@@ -398,6 +404,7 @@ export default function Home() {
               <MessageCircle className="w-4 h-4" />
               WhatsApp da loja
             </a>
+            )}
           </div>
           <p className="text-xs text-gray-500">
             Powered by{" "}

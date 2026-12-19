@@ -37,7 +37,12 @@ function TimeAgo({ date }: { date: Date | string }) {
 function AdminContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "orders" | "categories" | "promotions">("dashboard");
+  const initialTab = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "orders" | "categories" | "promotions">(
+    initialTab === "promotions" || initialTab === "products" || initialTab === "orders" || initialTab === "categories"
+      ? initialTab
+      : "dashboard"
+  );
   const [orderFilter, setOrderFilter] = useState<"all" | "delivery" | "table">("all");
   const [orderView, setOrderView] = useState<"board" | "history">("board");
   const [products, setProducts] = useState<Product[]>([]);
@@ -102,7 +107,6 @@ function AdminContent() {
           event: "*", 
           schema: "public", 
           table: "orders",
-          filter: `user_id=eq.${currentRestaurantId}` // Filtrar apenas pedidos deste restaurante
         },
         (payload) => {
           console.log("🔄 Admin: Mudança detectada nos pedidos:", payload);
@@ -278,7 +282,6 @@ function AdminContent() {
               products (*)
             )
           `)
-          .eq("user_id", restaurantIdString)
           .order("created_at", { ascending: false })
           .limit(500);
 
@@ -298,7 +301,11 @@ function AdminContent() {
             table_id: o.table_id ? o.table_id.substring(0, 8) : null,
             items_count: o.order_items?.length || 0
           })));
-          const activeOrders = (ordersData || []).filter((o) => o.status !== "cancelled");
+          const activeOrders = (ordersData || []).filter((o) =>
+            o.status !== "cancelled" &&
+            !(o.payment_method === "pix" && o.payment_status === "pending") &&
+            !["expired", "cancelled", "refunded"].includes(o.payment_status || "")
+          );
 
           // Calcular métricas usando apenas os pedidos validados deste restaurante
           const now = new Date();
@@ -313,7 +320,7 @@ function AdminContent() {
           setStats({
             totalOrders: (ordersData || []).length,
             totalRevenue: activeOrders.reduce((sum, o) => sum + Number(o.total), 0),
-            pendingOrders: (ordersData || []).filter((o: any) => o.status === "pending").length,
+            pendingOrders: (ordersData || []).filter((o: any) => o.status === "pending" && !(o.payment_method === "pix" && o.payment_status === "pending")).length,
             todayRevenue: todayOrders.reduce((sum, o) => sum + Number(o.total), 0),
             todayOrders: todayOrders.length,
             weekRevenue: weekOrders.reduce((sum, o) => sum + Number(o.total), 0),
@@ -806,7 +813,7 @@ function AdminContent() {
               <span className="hidden sm:inline">Cozinha</span>
             </Link>
             <Link
-              href="/admin/settings"
+              href="/admin?tab=promotions"
               className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition flex items-center gap-2"
               title="Configurações"
             >
@@ -1420,6 +1427,7 @@ function AdminContent() {
 
 // COMPONENTE AUXILIAR PARA CARD DE PEDIDO
 function OrderCard({ order, nextStatus, nextLabel, onUpdate, onDelete }: any) {
+  const pixPending = order.payment_method === "pix" && order.payment_status === "pending";
   return (
     <div className="bg-black border border-gray-800 rounded-2xl p-4 shadow-xl hover:border-primary-yellow/30 transition group">
       <div className="flex justify-between items-start mb-3">
@@ -1434,6 +1442,16 @@ function OrderCard({ order, nextStatus, nextLabel, onUpdate, onDelete }: any) {
 
       <div className="mb-4">
         <p className="font-bold text-base text-white truncate">{order.customer_name}</p>
+        {pixPending && (
+          <p className="mt-1 inline-block rounded bg-yellow-500/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-yellow-400">
+            Aguardando Pix — não preparar
+          </p>
+        )}
+        {order.source_channel && (
+          <p className="mt-1 text-[10px] uppercase tracking-wider text-gray-500">
+            Canal: {order.source_channel === "own" ? "próprio" : order.source_channel}
+          </p>
+        )}
         <div className="mt-2 space-y-1">
           {order.order_items?.map((item: any, i: number) => (
             <p key={i} className="text-[11px] text-gray-400 flex justify-between">
@@ -1449,7 +1467,7 @@ function OrderCard({ order, nextStatus, nextLabel, onUpdate, onDelete }: any) {
           <span className="text-primary-yellow font-black">{formatCurrency(order.total)}</span>
         </div>
 
-        {nextStatus ? (
+        {nextStatus && !pixPending ? (
           <button
             onClick={() => onUpdate(order.id, nextStatus)}
             className="w-full bg-primary-yellow text-black py-2.5 rounded-xl font-black text-[11px] uppercase tracking-wider hover:scale-[1.02] transition active:scale-95 flex items-center justify-center gap-2"
@@ -1458,7 +1476,7 @@ function OrderCard({ order, nextStatus, nextLabel, onUpdate, onDelete }: any) {
           </button>
         ) : (
           <div className="w-full bg-gray-800 text-gray-400 py-2.5 rounded-xl font-black text-[11px] uppercase tracking-wider text-center">
-            {nextLabel}
+            {pixPending ? "Aguardando pagamento Pix" : nextLabel}
           </div>
         )}
 

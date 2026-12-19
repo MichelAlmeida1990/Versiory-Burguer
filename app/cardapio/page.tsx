@@ -21,12 +21,13 @@ export default function CardapioPage() {
 
   useEffect(() => {
     console.log("🟢 Cardápio: useEffect iniciado");
-    // Capturar mesa da URL (?mesa=ID)
+    // QR de mesa é só cardápio informativo neste lote: sem token
+    // assinado, número/UUID da mesa não autoriza pedido. Limpa modo
+    // mesa legado persistido para não contaminar checkout futuro.
     const params = new URLSearchParams(window.location.search);
-    const mesaId = params.get("mesa");
-    if (mesaId) {
-      setTableId(mesaId);
-      toast.success(`Você está na Mesa ${mesaId}`);
+    setTableId(null);
+    if (params.get("mesa")) {
+      toast("Cardápio da mesa — peça com o garçom ou faça pedido para entrega/retirada.");
     }
 
     (async () => {

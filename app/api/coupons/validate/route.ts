@@ -50,12 +50,19 @@ export async function POST(request: NextRequest) {
       }));
     }
 
+    const { data: channelPrices } = await supabaseAdmin
+      .from("product_channel_prices")
+      .select("product_id, channel, price, available")
+      .eq("channel", "own")
+      .in("product_id", productIds);
     const priced = priceOrder({
       items,
       products: products || [],
       optionValues,
       deliveryType: "pickup",
       paymentMethod: "cash",
+      channel: "own",
+      channelPrices: channelPrices || [],
     });
     const subtotalCents = Math.round(priced.subtotal * 100);
     const { coupon, discountCents } = await resolveCouponDiscount({

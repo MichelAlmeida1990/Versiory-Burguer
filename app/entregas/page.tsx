@@ -71,7 +71,6 @@ export default function EntregasPage() {
             )
           )
         `)
-        .eq("user_id", user.id)
         .in("status", ["ready", "delivering"])
         .order("created_at", { ascending: true });
 
@@ -82,7 +81,7 @@ export default function EntregasPage() {
         tocarSomNotificacao();
       }
 
-      if (data) setPedidos(data);
+      if (data) setPedidos(data.filter((o: any) => !(o.payment_method === "pix" && o.payment_status === "pending")));
     } catch (error) {
       console.error("Erro ao carregar pedidos:", error);
       toast.error("Erro ao carregar pedidos de entrega");

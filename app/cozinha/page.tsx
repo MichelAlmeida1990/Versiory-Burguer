@@ -70,7 +70,6 @@ export default function CozinhaPage() {
             )
           )
         `)
-        .eq("user_id", user.id)
         .in("status", ["pending", "confirmed", "preparing", "ready"])
         .order("created_at", { ascending: true });
 
@@ -81,7 +80,7 @@ export default function CozinhaPage() {
         playNotificationSound();
       }
 
-      if (data) setOrders(data);
+      if (data) setOrders(data.filter((o: any) => !(o.payment_method === "pix" && o.payment_status === "pending")));
     } catch (error) {
       console.error("Erro ao carregar pedidos:", error);
     }
