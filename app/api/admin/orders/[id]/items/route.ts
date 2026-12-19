@@ -20,7 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   });
   if (error) {
     const message = error.message || "";
-    const status = /insufficient_stock|product_unavailable|table_order_not_open/.test(message) ? 409
+    const status = /insufficient_stock|product_unavailable|table_order_not_open|idempotency_conflict/.test(message) ? 409
       : /invalid_quantity/.test(message) ? 400 : 503;
     return NextResponse.json({
       error: status === 409 ? "Item indisponível ou mesa já fechada"

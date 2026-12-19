@@ -21,8 +21,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     p_idempotency_key: key,
   });
   if (error) {
-    const status = /table_not_found/.test(error.message || "") ? 404 : 503;
-    return NextResponse.json({ error: status === 404 ? "Mesa não encontrada" : "Erro ao abrir mesa — aplique supabase/PIX_CANAL_MESAS_V1.sql" }, { status });
+    const status = /table_not_found/.test(error.message || "") ? 404 : /table_occupied|idempotency_conflict/.test(error.message || "") ? 409 : 503;
+    return NextResponse.json({ error: status === 404 ? "Mesa não encontrada" : status === 409 ? "Mesa já ocupada. Atualize a tela." : "Erro ao abrir mesa — aplique supabase/PIX_CANAL_MESAS_V1.sql" }, { status });
   }
   return NextResponse.json({ success: true, ...data });
 }

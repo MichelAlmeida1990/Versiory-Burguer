@@ -72,6 +72,7 @@ export async function ensureRepurchaseCoupon(order: {
         .eq("code", order.repurchase_coupon_code)
         .maybeSingle();
       if (!data || data.active === false) return null;
+      if (data.expires_at && new Date(data.expires_at).getTime() <= Date.now()) return null;
       return {
         code: data.code,
         discountType: data.discount_type,
@@ -108,10 +109,28 @@ export async function ensureRepurchaseCoupon(order: {
         if (/duplicate|unique/i.test(error.message || "")) continue;
         return null; // migration pendente etc.: degrada
       }
-      await supabaseAdmin
+      const { data: claimed, error: claimError } = await supabaseAdmin
         .from("orders")
         .update({ repurchase_coupon_code: code })
-        .eq("id", order.id);
+        .eq("id", order.id)
+        .is("repurchase_coupon_code", null)
+        .select("id")
+        .maybeSingle();
+      if (claimError || !claimed) {
+        await supabaseAdmin.from("coupons").update({ active: false }).eq("code", code);
+        const { data: winner } = await supabaseAdmin
+          .from("orders")
+          .select("repurchase_coupon_code")
+          .eq("id", order.id)
+          .maybeSingle();
+        if (winner?.repurchase_coupon_code) {
+          return ensureRepurchaseCoupon({
+            ...order,
+            repurchase_coupon_code: winner.repurchase_coupon_code,
+          });
+        }
+        return null;
+      }
       return {
         code,
         discountType: config.discountType,

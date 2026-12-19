@@ -8,6 +8,7 @@ import { LayoutGrid, Users, CheckCircle, Clock, MoreVertical, Plus, Utensils, Qr
 import toast from "react-hot-toast";
 import { QRCodeSVG } from "qrcode.react";
 import { getAdminAuthHeaders } from "@/lib/auth-fetch";
+import { AuthGuard } from "@/components/admin/auth-guard";
 
 interface Table {
     id: string;
@@ -21,7 +22,7 @@ interface Table {
     };
 }
 
-export default function TablesMap() {
+function TablesMapContent() {
     const [tables, setTables] = useState<Table[]>([]);
     const [loading, setLoading] = useState(true);
     const [selectedTableForQr, setSelectedTableForQr] = useState<Table | null>(null);
@@ -329,11 +330,11 @@ export default function TablesMap() {
                             </div>
 
                             <h2 className="text-3xl font-black mb-1">MESA {selectedTableForQr.number}</h2>
-                            <p className="text-gray-500 mb-8 text-sm">Escaneie para ver o cardápio</p>
+                            <p className="text-gray-500 mb-8 text-sm">Escaneie para ver o cardápio — pedido na mesa com o garçom</p>
 
                             <div className="bg-white p-6 rounded-2xl shadow-2xl border-4 border-primary-yellow">
                                 <QRCodeSVG
-                                    value={`${typeof window !== 'undefined' ? window.location.origin : ''}/cardapio?mesa=${selectedTableForQr.number}`}
+                                    value={`${typeof window !== 'undefined' ? window.location.origin : ''}/cardapio`}
                                     size={200}
                                     level="H"
                                     includeMargin={true}
@@ -383,7 +384,6 @@ export default function TablesMap() {
                                 className="flex items-center justify-center gap-2 bg-black text-white py-4 rounded-xl font-bold hover:bg-gray-800 transition"
                             >
                                 <Printer className="w-5 h-5" />
-                                ```
                                 IMPRIMIR AGORA
                             </button>
                         </div>
@@ -487,3 +487,10 @@ export default function TablesMap() {
     );
 }
 
+export default function TablesMap() {
+    return (
+        <AuthGuard>
+            <TablesMapContent />
+        </AuthGuard>
+    );
+}

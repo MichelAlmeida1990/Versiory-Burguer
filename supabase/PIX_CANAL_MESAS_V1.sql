@@ -16,6 +16,19 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount DECIMAL(10,2) DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS access_token UUID NOT NULL DEFAULT gen_random_uuid();
 ALTER TABLE products ADD COLUMN IF NOT EXISTS track_stock BOOLEAN DEFAULT false;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS stock_quantity INTEGER DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS repurchase_coupon_code TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS orders_repurchase_coupon_code_uidx
+  ON orders(repurchase_coupon_code) WHERE repurchase_coupon_code IS NOT NULL;
+-- Fecha policies abertas antigas de mesas (permissivas são OR no Postgres).
+ALTER TABLE tables ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Permitir leitura pública de mesas" ON tables;
+DROP POLICY IF EXISTS "Permitir admin gerenciar mesas" ON tables;
+DROP POLICY IF EXISTS "Acesso Total Mesas" ON tables;
+DROP POLICY IF EXISTS "Admins manage tables" ON tables;
+CREATE POLICY "Admins manage tables" ON tables
+  FOR ALL TO authenticated
+  USING (EXISTS (SELECT 1 FROM user_profiles WHERE id = auth.uid() AND role = 'admin'))
+  WITH CHECK (EXISTS (SELECT 1 FROM user_profiles WHERE id = auth.uid() AND role = 'admin'));
 
 -- 1) Origem/canal e pagamento separados do status de preparo/entrega.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS source_channel TEXT NOT NULL DEFAULT 'own';
@@ -118,8 +131,10 @@ CREATE TABLE IF NOT EXISTS admin_operations (
   operation TEXT NOT NULL,
   actor_id UUID,
   result JSONB NOT NULL,
+  payload_hash TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE admin_operations ADD COLUMN IF NOT EXISTS payload_hash TEXT;
 ALTER TABLE admin_operations ENABLE ROW LEVEL SECURITY;
 -- Sem políticas: só service-role.
 
@@ -329,6 +344,9 @@ BEGIN
    WHERE id = p_order_id
    RETURNING * INTO v_order;
 
+  UPDATE tables SET status='free', current_order_id=NULL
+   WHERE current_order_id = p_order_id;
+
   RETURN jsonb_build_object('found', true, 'changed', true, 'order', to_jsonb(v_order));
 END;
 $$;
@@ -388,19 +406,21 @@ DECLARE
   v_order orders%ROWTYPE;
   v_result JSONB;
 BEGIN
-  SELECT result INTO v_result FROM admin_operations WHERE idempotency_key = p_idempotency_key;
+  SELECT result INTO v_result FROM admin_operations
+   WHERE idempotency_key = p_idempotency_key
+     AND operation = 'open_table' AND actor_id IS NOT DISTINCT FROM p_actor_id
+     AND payload_hash = md5(p_table_id::text || ':' || COALESCE(p_customer_name,''));
   IF FOUND THEN RETURN v_result || jsonb_build_object('duplicate', true); END IF;
+  IF EXISTS (SELECT 1 FROM admin_operations WHERE idempotency_key = p_idempotency_key) THEN
+    RAISE EXCEPTION 'idempotency_conflict' USING ERRCODE='P0001';
+  END IF;
 
   SELECT * INTO v_table FROM tables WHERE id = p_table_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'table_not_found' USING ERRCODE='P0001'; END IF;
   IF v_table.current_order_id IS NOT NULL THEN
     SELECT * INTO v_order FROM orders WHERE id = v_table.current_order_id FOR UPDATE;
     IF FOUND AND v_order.status <> 'cancelled' AND v_order.closed_at IS NULL THEN
-      v_result := jsonb_build_object('table', to_jsonb(v_table), 'order', to_jsonb(v_order), 'duplicate', true);
-      INSERT INTO admin_operations(idempotency_key, operation, actor_id, result)
-      VALUES (p_idempotency_key, 'open_table', p_actor_id, v_result)
-      ON CONFLICT (idempotency_key) DO NOTHING;
-      RETURN v_result;
+      RAISE EXCEPTION 'table_occupied' USING ERRCODE='P0001';
     END IF;
   END IF;
 
@@ -416,8 +436,9 @@ BEGIN
    WHERE id=v_table.id RETURNING * INTO v_table;
 
   v_result := jsonb_build_object('table', to_jsonb(v_table), 'order', to_jsonb(v_order), 'duplicate', false);
-  INSERT INTO admin_operations(idempotency_key, operation, actor_id, result)
-  VALUES (p_idempotency_key, 'open_table', p_actor_id, v_result)
+  INSERT INTO admin_operations(idempotency_key, operation, actor_id, result, payload_hash)
+  VALUES (p_idempotency_key, 'open_table', p_actor_id, v_result,
+          md5(p_table_id::text || ':' || COALESCE(p_customer_name,'')))
   ON CONFLICT (idempotency_key) DO NOTHING;
   RETURN v_result;
 END;
@@ -440,15 +461,25 @@ DECLARE
   v_price NUMERIC;
   v_result JSONB;
 BEGIN
-  SELECT result INTO v_result FROM admin_operations WHERE idempotency_key = p_idempotency_key;
+  SELECT result INTO v_result FROM admin_operations
+   WHERE idempotency_key = p_idempotency_key
+     AND operation = 'add_table_item' AND actor_id IS NOT DISTINCT FROM p_actor_id
+     AND payload_hash = md5(p_order_id::text || ':' || p_product_id::text || ':' || p_quantity::text);
   IF FOUND THEN RETURN v_result || jsonb_build_object('duplicate', true); END IF;
+  IF EXISTS (SELECT 1 FROM admin_operations WHERE idempotency_key = p_idempotency_key) THEN
+    RAISE EXCEPTION 'idempotency_conflict' USING ERRCODE='P0001';
+  END IF;
   IF p_quantity < 1 OR p_quantity > 99 THEN
     RAISE EXCEPTION 'invalid_quantity' USING ERRCODE='P0001';
   END IF;
 
   SELECT * INTO v_order FROM orders WHERE id=p_order_id FOR UPDATE;
   IF NOT FOUND OR v_order.delivery_type <> 'table' OR v_order.closed_at IS NOT NULL
-     OR v_order.status IN ('cancelled','delivered') THEN
+     OR v_order.status IN ('cancelled','delivered')
+     OR NOT EXISTS (
+       SELECT 1 FROM tables t
+        WHERE t.id = v_order.table_id AND t.current_order_id = v_order.id
+     ) THEN
     RAISE EXCEPTION 'table_order_not_open' USING ERRCODE='P0001';
   END IF;
   SELECT * INTO v_product FROM products WHERE id=p_product_id FOR UPDATE;
@@ -468,12 +499,15 @@ BEGIN
   VALUES (p_order_id, p_product_id, p_quantity, v_price);
   UPDATE products SET stock_quantity=stock_quantity-p_quantity, updated_at=NOW()
    WHERE id=p_product_id AND COALESCE(track_stock,false);
-  UPDATE orders SET total=total+(v_price*p_quantity), updated_at=NOW()
+  UPDATE orders SET total = COALESCE((
+      SELECT SUM(quantity * price) FROM order_items WHERE order_id = p_order_id
+    ),0), updated_at=NOW()
    WHERE id=p_order_id RETURNING * INTO v_order;
 
   v_result := jsonb_build_object('order', to_jsonb(v_order), 'unit_price', v_price, 'duplicate', false);
-  INSERT INTO admin_operations(idempotency_key, operation, actor_id, result)
-  VALUES (p_idempotency_key, 'add_table_item', p_actor_id, v_result)
+  INSERT INTO admin_operations(idempotency_key, operation, actor_id, result, payload_hash)
+  VALUES (p_idempotency_key, 'add_table_item', p_actor_id, v_result,
+          md5(p_order_id::text || ':' || p_product_id::text || ':' || p_quantity::text))
   ON CONFLICT (idempotency_key) DO NOTHING;
   RETURN v_result;
 END;
@@ -495,8 +529,14 @@ DECLARE
   v_order orders%ROWTYPE;
   v_result JSONB;
 BEGIN
-  SELECT result INTO v_result FROM admin_operations WHERE idempotency_key = p_idempotency_key;
+  SELECT result INTO v_result FROM admin_operations
+   WHERE idempotency_key = p_idempotency_key
+     AND operation = 'close_table' AND actor_id IS NOT DISTINCT FROM p_actor_id
+     AND payload_hash = md5(p_table_id::text || ':' || p_expected_order_id::text || ':' || p_payment_method);
   IF FOUND THEN RETURN v_result || jsonb_build_object('duplicate', true); END IF;
+  IF EXISTS (SELECT 1 FROM admin_operations WHERE idempotency_key = p_idempotency_key) THEN
+    RAISE EXCEPTION 'idempotency_conflict' USING ERRCODE='P0001';
+  END IF;
   IF p_payment_method NOT IN ('cash','card','pix') THEN
     RAISE EXCEPTION 'invalid_payment_method' USING ERRCODE='P0001';
   END IF;
@@ -509,8 +549,9 @@ BEGIN
     SELECT * INTO v_order FROM orders WHERE id=p_expected_order_id FOR UPDATE;
     IF FOUND AND v_order.table_id=p_table_id AND v_order.closed_at IS NOT NULL THEN
       v_result := jsonb_build_object('table', to_jsonb(v_table), 'order', to_jsonb(v_order), 'duplicate', true);
-      INSERT INTO admin_operations(idempotency_key, operation, actor_id, result)
-      VALUES (p_idempotency_key, 'close_table', p_actor_id, v_result)
+      INSERT INTO admin_operations(idempotency_key, operation, actor_id, result, payload_hash)
+      VALUES (p_idempotency_key, 'close_table', p_actor_id, v_result,
+              md5(p_table_id::text || ':' || p_expected_order_id::text || ':' || p_payment_method))
       ON CONFLICT (idempotency_key) DO NOTHING;
       RETURN v_result;
     END IF;
@@ -521,12 +562,19 @@ BEGIN
   END IF;
 
   SELECT * INTO v_order FROM orders WHERE id=p_expected_order_id FOR UPDATE;
-  IF NOT FOUND OR v_order.closed_at IS NOT NULL THEN
+  IF NOT FOUND OR v_order.closed_at IS NOT NULL
+     OR v_order.status IN ('cancelled','delivered') THEN
     RAISE EXCEPTION 'table_order_not_open' USING ERRCODE='P0001';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM order_items WHERE order_id = v_order.id) THEN
+    RAISE EXCEPTION 'table_order_empty' USING ERRCODE='P0001';
   END IF;
 
   UPDATE orders
-     SET status='delivered', payment_method=p_payment_method,
+     SET total = COALESCE((
+           SELECT SUM(quantity * price) FROM order_items WHERE order_id = v_order.id
+         ),0),
+         status='delivered', payment_method=p_payment_method,
          payment_status='paid', paid_at=COALESCE(paid_at,NOW()),
          closed_at=NOW(), closed_by=p_actor_id, updated_at=NOW()
    WHERE id=v_order.id RETURNING * INTO v_order;
@@ -534,8 +582,9 @@ BEGIN
    WHERE id=v_table.id RETURNING * INTO v_table;
 
   v_result := jsonb_build_object('table', to_jsonb(v_table), 'order', to_jsonb(v_order), 'duplicate', false);
-  INSERT INTO admin_operations(idempotency_key, operation, actor_id, result)
-  VALUES (p_idempotency_key, 'close_table', p_actor_id, v_result)
+  INSERT INTO admin_operations(idempotency_key, operation, actor_id, result, payload_hash)
+  VALUES (p_idempotency_key, 'close_table', p_actor_id, v_result,
+          md5(p_table_id::text || ':' || p_expected_order_id::text || ':' || p_payment_method))
   ON CONFLICT (idempotency_key) DO NOTHING;
   RETURN v_result;
 END;

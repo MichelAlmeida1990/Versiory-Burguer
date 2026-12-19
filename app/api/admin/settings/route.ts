@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { normalizePhone } from "@/lib/coupons";
+import { whatsappNumber } from "@/lib/whatsapp-notify";
 
 // Configuração da loja: frete grátis, WhatsApp, faixa de tempo (ETA)
 // e cupom de recompra. Colunas da retenção vêm de RETENCAO_V1.sql;
@@ -73,11 +73,11 @@ export async function PUT(request: NextRequest) {
   }
 
   if (body.whatsapp_number !== undefined) {
-    const digits = normalizePhone(body.whatsapp_number);
-    if (body.whatsapp_number && !(digits.length >= 10 && digits.length <= 13)) {
+    const canonical = body.whatsapp_number ? whatsappNumber(body.whatsapp_number) : null;
+    if (body.whatsapp_number && !canonical) {
       return NextResponse.json({ error: "WhatsApp da loja inválido" }, { status: 400 });
     }
-    patch.whatsapp_number = digits || null;
+    patch.whatsapp_number = canonical;
   }
 
   for (const field of ["eta_min_minutes", "eta_max_minutes"] as const) {
@@ -127,6 +127,24 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Valor do cupom de recompra inválido" }, { status: 400 });
     }
     patch.repurchase_value = repurchaseValue;
+  }
+  if (patch.repurchase_enabled === true) {
+    const { data: current } = await supabaseAdmin
+      .from("store_promotion_settings")
+      .select("repurchase_type, repurchase_value")
+      .eq("id", 1)
+      .maybeSingle();
+    const effectiveType = patch.repurchase_type || current?.repurchase_type || "percent";
+    const effectiveValue = patch.repurchase_value ?? current?.repurchase_value ?? null;
+    if (
+      effectiveValue === null || Number(effectiveValue) <= 0 ||
+      (effectiveType === "percent" && Number(effectiveValue) > 100)
+    ) {
+      return NextResponse.json(
+        { error: "Informe um valor válido para ligar o cupom de recompra" },
+        { status: 400 }
+      );
+    }
   }
   const validDays = optionalNumber(body.repurchase_valid_days);
   if (validDays !== undefined) {

@@ -37,7 +37,12 @@ function TimeAgo({ date }: { date: Date | string }) {
 function AdminContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "orders" | "categories" | "promotions">("dashboard");
+  const initialTab = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "orders" | "categories" | "promotions">(
+    initialTab === "promotions" || initialTab === "products" || initialTab === "orders" || initialTab === "categories"
+      ? initialTab
+      : "dashboard"
+  );
   const [orderFilter, setOrderFilter] = useState<"all" | "delivery" | "table">("all");
   const [orderView, setOrderView] = useState<"board" | "history">("board");
   const [products, setProducts] = useState<Product[]>([]);
@@ -808,7 +813,7 @@ function AdminContent() {
               <span className="hidden sm:inline">Cozinha</span>
             </Link>
             <Link
-              href="/admin/settings"
+              href="/admin?tab=promotions"
               className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition flex items-center gap-2"
               title="Configurações"
             >
