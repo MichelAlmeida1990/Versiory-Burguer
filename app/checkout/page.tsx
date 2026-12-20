@@ -19,6 +19,7 @@ export default function CheckoutPage() {
     setDeliveryType: setCartDeliveryType, coupon: appliedCoupon } = useCartStore();
   const { freeShippingMin } = useStoreSettings();
   const [cepLoading, setCepLoading] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [deliveryFee] = useState(5.0);
   const [formData, setFormData] = useState({
@@ -65,6 +66,7 @@ export default function CheckoutPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCheckoutError(null);
 
     if (items.length === 0) {
       toast.error("Seu carrinho está vazio!");
@@ -206,7 +208,16 @@ export default function CheckoutPage() {
       window.location.href = `/pedidos/${result.id}?novo=1`;
     } catch (error: any) {
       console.error("Erro ao criar pedido:", error);
-      toast.error(error.message || "Erro ao finalizar pedido. Tente novamente.");
+      // Erro persistente na tela (toast some sozinho e o cliente acha
+      // que nada aconteceu — ex.: Pix desligado barrando o checkout).
+      const message =
+        error.message || "Erro ao finalizar pedido. Tente novamente.";
+      setCheckoutError(
+        formData.paymentMethod === "pix"
+          ? `${message} Se o Pix estiver indisponível, escolha Cartão ou Dinheiro na entrega para concluir.`
+          : message
+      );
+      toast.error(message);
 
       // Reabilitar o botão em caso de erro
       if (submitButton) {
@@ -310,7 +321,7 @@ export default function CheckoutPage() {
                         const digits = e.target.value.replace(/\D/g, "").slice(0, 8);
                         const masked = digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
                         setFormData({ ...formData, zipCode: masked });
-                      }}
+                    }}
                       onBlur={handleCepBlur}
                       placeholder="00000-000"
                       className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:border-red-600"
@@ -389,9 +400,10 @@ export default function CheckoutPage() {
                     type="radio"
                     value="pix"
                     checked={formData.paymentMethod === "pix"}
-                    onChange={(e) =>
-                      setFormData({ ...formData, paymentMethod: e.target.value as "pix" })
-                    }
+                    onChange={(e) => {
+                      setCheckoutError(null);
+                      setFormData({ ...formData, paymentMethod: e.target.value as "pix" });
+                    }}
                     className="mr-3"
                   />
                   <span className="font-medium">PIX online (5% de desconto) — QR Code na próxima tela</span>
@@ -401,9 +413,10 @@ export default function CheckoutPage() {
                     type="radio"
                     value="card"
                     checked={formData.paymentMethod === "card"}
-                    onChange={(e) =>
-                      setFormData({ ...formData, paymentMethod: e.target.value as "card" })
-                    }
+                    onChange={(e) => {
+                      setCheckoutError(null);
+                      setFormData({ ...formData, paymentMethod: e.target.value as "card" });
+                    }}
                     className="mr-3"
                   />
                   <span className="font-medium">Cartão na entrega</span>
@@ -413,9 +426,10 @@ export default function CheckoutPage() {
                     type="radio"
                     value="cash"
                     checked={formData.paymentMethod === "cash"}
-                    onChange={(e) =>
-                      setFormData({ ...formData, paymentMethod: e.target.value as "cash" })
-                    }
+                    onChange={(e) => {
+                      setCheckoutError(null);
+                      setFormData({ ...formData, paymentMethod: e.target.value as "cash" });
+                    }}
                     className="mr-3"
                   />
                   <span className="font-medium">Dinheiro na Entrega</span>
@@ -478,6 +492,14 @@ export default function CheckoutPage() {
                 <ShoppingBag className="w-5 h-5" />
                 Continuar Comprando
               </button>
+              {checkoutError && (
+                <div
+                  role="alert"
+                  className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+                >
+                  {checkoutError}
+                </div>
+              )}
               <button
                 type="submit"
                 className="w-full bg-red-600 hover:bg-red-700 text-white py-4 rounded-lg text-lg font-bold transition"

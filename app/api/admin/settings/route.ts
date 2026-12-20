@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { whatsappNumber } from "@/lib/whatsapp-notify";
+import { logDbError } from "@/lib/db-error";
 
 // Configuração da loja: frete grátis, WhatsApp, faixa de tempo (ETA)
 // e cupom de recompra. Colunas da retenção vêm de RETENCAO_V1.sql;
@@ -26,8 +27,9 @@ export async function GET(request: NextRequest) {
       .maybeSingle());
   }
   if (error) {
+    logDbError("admin settings get", error);
     return NextResponse.json(
-      { error: "Configuração indisponível — aplique supabase/CONVERSAO_V1.sql" },
+      { error: "Configuração indisponível no momento. Tente novamente." },
       { status: 503 }
     );
   }
@@ -158,8 +160,9 @@ export async function PUT(request: NextRequest) {
     .from("store_promotion_settings")
     .upsert(patch);
   if (error) {
+    logDbError("admin settings save", error);
     return NextResponse.json(
-      { error: "Erro ao salvar — aplique supabase/RETENCAO_V1.sql" },
+      { error: "Não foi possível salvar agora. Tente novamente." },
       { status: 503 }
     );
   }

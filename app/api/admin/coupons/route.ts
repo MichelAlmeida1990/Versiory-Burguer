@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { normalizeCouponCode } from "@/lib/coupons";
+import { logDbError } from "@/lib/db-error";
 
 // Gestão de cupons (admin). Tabela sem leitura pública: tudo via
 // service-role atrás de requireAdmin.
@@ -14,8 +15,9 @@ export async function GET(request: NextRequest) {
     .select("*")
     .order("created_at", { ascending: false });
   if (error) {
+    logDbError("admin coupons list", error);
     return NextResponse.json(
-      { error: "Tabela de cupons indisponível — aplique supabase/CONVERSAO_V1.sql" },
+      { error: "Cupons indisponíveis no momento. Tente novamente." },
       { status: 503 }
     );
   }

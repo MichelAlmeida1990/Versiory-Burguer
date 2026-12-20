@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { priceOrder, PricingError } from "@/lib/order-pricing";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { requireAdmin } from "@/lib/admin-auth";
+import { logDbError } from "@/lib/db-error";
 import { CouponError } from "@/lib/coupons";
 import {
   fetchFreeShippingMinCents,
@@ -253,7 +254,11 @@ export async function POST(request: NextRequest) {
         },
         p_items: priced.items,
         p_coupon: appliedCoupon
-          ? { coupon_id: appliedCoupon.id, phone: appliedCoupon.phone }
+          ? {
+              coupon_id: appliedCoupon.id,
+              phone: appliedCoupon.phone,
+              discount_amount: priced.couponDiscount || 0,
+            }
           : null,
       }
     );
@@ -271,9 +276,9 @@ export async function POST(request: NextRequest) {
       if (/coupon_unavailable/.test(message)) {
         return NextResponse.json({ error: "Cupom indisponível" }, { status: 409 });
       }
-      console.error("Erro ao criar pedido transacional:", createError);
+      logDbError("create_order_transaction", createError);
       return NextResponse.json(
-        { error: "Erro ao criar pedido — aplique supabase/PIX_CANAL_MESAS_V1.sql" },
+        { error: "Não foi possível criar o pedido agora. Tente novamente em instantes." },
         { status: 503 }
       );
     }

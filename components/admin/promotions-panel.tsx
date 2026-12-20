@@ -39,7 +39,7 @@ export function PromotionsPanel() {
       fetch("/api/admin/settings", { headers }),
     ]);
     if (cRes.ok) setCoupons((await cRes.json()).coupons || []);
-    else toast.error("Cupons indisponíveis — aplique supabase/CONVERSAO_V1.sql");
+    else toast.error("Cupons indisponíveis no momento");
     if (sRes.ok) {
       const s = await sRes.json();
       setFreeShippingMin(s.free_shipping_min ?? "");
@@ -101,7 +101,7 @@ export function PromotionsPanel() {
       body: JSON.stringify({ free_shipping_min: freeShippingMin === "" ? null : Number(freeShippingMin) }),
     });
     if (res.ok) toast.success("Frete grátis atualizado!");
-    else toast.error("Erro ao salvar (migration aplicada?)");
+    else toast.error("Erro ao salvar. Tente novamente.");
   };
 
   const saveRetention = async () => {
@@ -120,12 +120,12 @@ export function PromotionsPanel() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) toast.success("Retenção atualizada!");
-    else toast.error(data.error || "Erro ao salvar (aplique supabase/RETENCAO_V1.sql)");
+    else toast.error(data.error || "Erro ao salvar. Tente novamente.");
   };
 
   const updateProduct = async (product: any, patch: any) => {
     const { error } = await supabase.from("products").update(patch).eq("id", product.id);
-    if (error) { toast.error("Erro ao atualizar produto (migration aplicada?)"); return; }
+    if (error) { toast.error("Erro ao atualizar produto. Tente novamente."); return; }
     setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, ...patch } : p)));
   };
 

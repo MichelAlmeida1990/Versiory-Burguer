@@ -7,9 +7,11 @@ para vender, receber Pix ou operar a cozinha.
 
 ## Ordem segura de ativação
 
-1. Confirmar os módulos anteriores já aplicados (mesas, cupons/retenção,
-   opções e estoque) e aplicar `supabase/PIX_CANAL_MESAS_V1.sql` no SQL
-   Editor do Supabase. A migration não foi executada em produção neste lote.
+1. Aplicar `supabase/SCHEMA_ALIGN_V2.sql` no SQL Editor do Supabase
+   (ver `docs/schema-align-v2.md`). NÃO aplicar
+   `PIX_CANAL_MESAS_V1.sql`/`CONVERSAO_V1.sql`/`RETENCAO_V1.sql`: foram
+   escritas contra schema assumido e falham no banco real; a V2
+   substitui as três de forma aditiva.
 2. Conferir pedidos antigos: origem `own`/`table`, sem marketplace
    retroativo e sem pagamento antigo marcado como pago.
 3. Criar/usar a aplicação Mercado Pago da loja e cadastrar o webhook:
