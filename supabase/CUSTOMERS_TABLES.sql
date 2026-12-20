@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS customers (
 CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email);
 CREATE INDEX IF NOT EXISTS idx_customers_created_at ON customers(created_at DESC);
 
+-- Telefone opcional no perfil: signup não coleta phone.
+ALTER TABLE customers ALTER COLUMN phone DROP NOT NULL;
 -- Garantir compatibilidade: adicionar coluna is_active caso a tabela exista sem ela
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
 -- Garantir compatibilidade: adicionar coluna document_id caso a tabela exista sem ela
@@ -236,16 +238,21 @@ CREATE POLICY "audit_insert_own"
 CREATE OR REPLACE FUNCTION public.handle_new_customer()
 RETURNS TRIGGER AS $$
 BEGIN
-  INSERT INTO public.customers (id, email, name)
+  -- phone é opcional no signup (coletado no checkout); nunca derrubar o
+  -- cadastro por ausência de telefone.
+  INSERT INTO public.customers (id, email, name, phone)
   VALUES (
     NEW.id,
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'name', NEW.email)
-  );
+    COALESCE(NEW.raw_user_meta_data->>'name', NEW.email),
+    NULLIF(NEW.raw_user_meta_data->>'phone', '')
+  )
+  ON CONFLICT (id) DO NOTHING;
 
   -- Criar preferências padrão
   INSERT INTO public.customer_preferences (customer_id)
-  VALUES (NEW.id);
+  VALUES (NEW.id)
+  ON CONFLICT (customer_id) DO NOTHING;
 
   RETURN NEW;
 END;
