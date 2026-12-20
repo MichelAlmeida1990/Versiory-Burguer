@@ -5,7 +5,9 @@ import {
   decidePixTransition,
   mercadoPagoConfig,
   normalizePixOrder,
+  parsePixExternalReference,
   PaymentConfigError,
+  pixExternalReference,
   verifyMercadoPagoSignature,
 } from "../lib/mercado-pago";
 
@@ -76,9 +78,18 @@ describe("Pix fail-closed", () => {
     }).env).toBe("production");
   });
 
+  it("external_reference só com caracteres aceitos pelo MP e round-trip", () => {
+    const ref = pixExternalReference("123e4567-e89b-12d3-a456-426614174000", 2);
+    expect(ref).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(parsePixExternalReference(ref)).toEqual({
+      orderId: "123e4567-e89b-12d3-a456-426614174000",
+      attempt: 2,
+    });
+  });
+
   it("normaliza QR da Orders API", () => {
     const charge = normalizePixOrder({
-      id: "ORD1", status: "action_required", external_reference: "eats:123e4567-e89b-12d3-a456-426614174000:1",
+      id: "ORD1", status: "action_required", external_reference: "eats_123e4567-e89b-12d3-a456-426614174000_1",
       total_amount: "42.75", currency_id: "BRL",
       transactions: { payments: [{ amount: "42.75", payment_method: { qr_code: "copia", qr_code_base64: "abc" } }] },
     });
@@ -92,7 +103,7 @@ describe("Pix fail-closed", () => {
       status: "pending", payment_status: "pending", total: 42.75,
     };
     const charge = {
-      externalId: "ORD1", externalReference: `eats:${order.id}:1`,
+      externalId: "ORD1", externalReference: `eats_${order.id}_1`,
       status: "processed", amountCents: 4275, currency: "BRL",
       qrCode: null, qrCodeBase64: null, expiresAt: null, rawStatusDetail: null,
     };

@@ -42,7 +42,9 @@ export function mercadoPagoConfig(
 }
 
 export function pixExternalReference(orderId: string, attempt = 1): string {
-  return `eats:${orderId}:${attempt}`;
+  // Orders API: external_reference só aceita letras, números, "-" e "_"
+  // (máx. 64). ":" era recusado com 400 em toda criação Pix.
+  return `eats_${orderId}_${attempt}`;
 }
 
 export function parsePixExternalReference(ref: unknown): {
@@ -50,7 +52,7 @@ export function parsePixExternalReference(ref: unknown): {
   attempt: number;
 } | null {
   if (typeof ref !== "string") return null;
-  const match = /^eats:([0-9a-f-]{36}):(\d+)$/i.exec(ref.trim());
+  const match = /^eats_([0-9a-f-]{36})_(\d+)$/i.exec(ref.trim());
   if (!match) return null;
   return { orderId: match[1], attempt: Number(match[2]) };
 }
@@ -212,6 +214,9 @@ async function mpFetch(
         : null,
       request_id:
         response.headers.get("x-request-id") || payload?.request_id || null,
+      // Corpo cru truncado: code/message nem sempre vêm nos campos
+      // esperados e sem isso a recusa vira caixa-preta.
+      raw: payload ? JSON.stringify(payload).slice(0, 1000) : null,
     };
     throw error;
   }
@@ -236,7 +241,11 @@ export async function createPixCharge(params: {
       total_amount: (params.amountCents / 100).toFixed(2),
       external_reference: externalReference,
       description: `Versiory Eats pedido ${params.orderId.slice(0, 8)}`,
-      payer: params.payerEmail ? { email: params.payerEmail } : undefined,
+      // expiration_time é campo da order (duração ISO8601), não do pagamento.
+      expiration_time: `PT${PIX_EXPIRY_MINUTES}M`,
+      payer: params.payerEmail
+        ? { email: params.payerEmail, entity_type: "individual" }
+        : undefined,
       transactions: {
         payments: [
           {
@@ -245,8 +254,6 @@ export async function createPixCharge(params: {
               id: "pix",
               type: "bank_transfer",
             },
-            // Orders API espera duração ISO8601, não timestamp.
-            expiration_time: `PT${PIX_EXPIRY_MINUTES}M`,
           },
         ],
       },
