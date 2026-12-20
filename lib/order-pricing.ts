@@ -10,6 +10,11 @@
 
 export const DELIVERY_FEE_CENTS = 500; // R$ 5,00 — regra do servidor
 export const PIX_DISCOUNT_RATE = 0.05; // 5% no Pix — regra do servidor
+/** Desconto Pix em centavos — MESMA regra no servidor e na tela. */
+export function pixDiscountCents(grossCents: number): number {
+  return Math.round(grossCents * PIX_DISCOUNT_RATE);
+}
+
 export const MAX_QUANTITY_PER_ITEM = 99;
 export const MAX_ITEMS_PER_ORDER = 50;
 
@@ -227,12 +232,12 @@ export function priceOrder(params: {
     ? Math.max(0, Math.min(params.couponDiscountCents || 0, subtotalCents))
     : 0;
   const grossCents = subtotalCents + deliveryFeeCents - couponDiscountCents;
-  const pixDiscountCents =
+  const pixDiscount =
     channel === "own" && paymentMethod === "pix"
-      ? Math.round(grossCents * PIX_DISCOUNT_RATE)
+      ? pixDiscountCents(grossCents)
       : 0;
-  const discountCents = couponDiscountCents + pixDiscountCents;
-  const totalCents = grossCents - pixDiscountCents;
+  const discountCents = couponDiscountCents + pixDiscount;
+  const totalCents = grossCents - pixDiscount;
 
   // Divergência: se o cliente declarou um total, ele precisa bater com o
   // recalculado (tolerância de 1 centavo por arredondamento de exibição).

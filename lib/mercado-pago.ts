@@ -200,6 +200,19 @@ async function mpFetch(
     const error: any = new Error("Mercado Pago recusou a operação");
     error.status = response.status >= 500 ? 502 : 422;
     error.mpStatus = response.status;
+    // Preserva o diagnóstico do MP (sem segredos) p/ audit/log.
+    error.mpBody = {
+      code: payload?.code ?? payload?.error ?? null,
+      message: payload?.message ?? null,
+      cause: Array.isArray(payload?.cause)
+        ? payload.cause.map((c: any) => ({
+            code: c?.code ?? null,
+            description: c?.description ?? null,
+          }))
+        : null,
+      request_id:
+        response.headers.get("x-request-id") || payload?.request_id || null,
+    };
     throw error;
   }
   return payload;
@@ -232,7 +245,8 @@ export async function createPixCharge(params: {
               id: "pix",
               type: "bank_transfer",
             },
-            expiration_time: params.expiresAt.toISOString(),
+            // Orders API espera duração ISO8601, não timestamp.
+            expiration_time: `PT${PIX_EXPIRY_MINUTES}M`,
           },
         ],
       },

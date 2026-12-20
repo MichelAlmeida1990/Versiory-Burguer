@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { priceOrder, PricingError } from "../lib/order-pricing";
+import { priceOrder, PricingError, pixDiscountCents } from "../lib/order-pricing";
 
 const products = [
   { id: "burger", name: "Burger", price: 40, available: true, track_stock: false, stock_quantity: null },
@@ -45,6 +45,18 @@ describe("priceOrder — precificação no servidor", () => {
     const r = priceOrder({ ...base, paymentMethod: "pix", items: [{ product_id: "burger", quantity: 1 }] });
     expect(r.discount).toBe(2.25);
     expect(r.total).toBe(42.75);
+  });
+
+  it("arredondamento Pix: R$ 5,90 → desconto R$ 0,30, total R$ 5,60 (tela = servidor)", () => {
+    expect(pixDiscountCents(590)).toBe(30);
+    expect(590 - pixDiscountCents(590)).toBe(560);
+    const r = priceOrder({
+      ...base, deliveryType: "pickup", paymentMethod: "pix",
+      items: [{ product_id: "agua", quantity: 1 }],
+      products: [{ id: "agua", name: "Água", price: 5.9, available: true, track_stock: false, stock_quantity: null }],
+    });
+    expect(r.discount).toBe(0.3);
+    expect(r.total).toBe(5.6);
   });
 
   it("retirada/mesa não cobra taxa", () => {
