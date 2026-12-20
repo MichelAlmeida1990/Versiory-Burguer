@@ -21,7 +21,7 @@ export interface CustomerProfile {
 
 export interface CustomerAuthService {
   // Autenticação
-  signUp: (email: string, password: string, name: string, phone?: string) => Promise<{ success: boolean; error?: string }>;
+  signUp: (email: string, password: string, name: string, phone?: string) => Promise<{ success: boolean; error?: string; hasSession?: boolean }>;
   signIn: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
   
@@ -89,10 +89,10 @@ export const customerAuthService: CustomerAuthService = {
         return { success: false, error: "Erro ao criar conta" };
       }
 
-      // Log de auditoria
-      await customerAuthService.logAction("sign_up", `Cliente cadastrado: ${email}`);
+      // Auditoria nunca bloqueia o cadastro (fire-and-forget)
+      void customerAuthService.logAction("sign_up", `Cliente cadastrado: ${email}`);
 
-      return { success: true };
+      return { success: true, hasSession: !!data.session };
     } catch (error) {
       console.error("Erro no signUp:", error);
       return { success: false, error: "Erro ao criar conta" };
@@ -133,8 +133,8 @@ export const customerAuthService: CustomerAuthService = {
         return { success: false, error: "Erro ao fazer login" };
       }
 
-      // Log de auditoria
-      await customerAuthService.logAction("sign_in", `Cliente fez login: ${email}`);
+      // Auditoria nunca bloqueia o login (fire-and-forget)
+      void customerAuthService.logAction("sign_in", `Cliente fez login: ${email}`);
 
       return { success: true };
     } catch (error) {
@@ -329,16 +329,18 @@ export const customerAuthService: CustomerAuthService = {
         // Nota: IP vem do servidor, não é possível obter no cliente por segurança
       }
 
-      // Inserir na tabela customer_audit (RLS garante que só insere para si mesmo)
-      await supabase
-        .from("customer_audit")
-        .insert({
+      // Inserir na tabela customer_audit com teto de 3s: auditoria jamais
+      // pode travar login/cadastro se a rede ou a RLS demorarem.
+      await Promise.race([
+        supabase.from("customer_audit").insert({
           customer_id: user.id,
           action,
           description,
           user_agent: userAgent,
           ip_address: ipAddress,
-        });
+        }),
+        new Promise((resolve) => setTimeout(resolve, 3000)),
+      ]);
     } catch (error) {
       // Falha silenciosa para não quebrar a experiência do usuário
       console.error("Erro ao registrar auditoria:", error);

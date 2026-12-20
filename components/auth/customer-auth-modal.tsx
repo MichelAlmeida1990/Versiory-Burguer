@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { X, Mail, Lock, User, Phone } from "lucide-react";
 import toast from "react-hot-toast";
 import { useCustomerAuth } from "@/contexts/customer-auth-context";
+import { withAuthTimeout } from "@/lib/auth-timeout";
 
 interface CustomerAuthModalProps {
   isOpen: boolean;
@@ -22,14 +23,23 @@ export function CustomerAuthModal({ isOpen, onClose, onAuthSuccess }: CustomerAu
   const [error, setError] = useState("");
 
   useEffect(() => {
+    // Abrir/fechar sempre zera loading/erro: nada de "Processando..." herdado
+    setLoading(false);
+    setError("");
     if (isOpen) {
-      setError("");
       setEmail("");
       setPassword("");
       setName("");
       setPhone("");
     }
   }, [isOpen]);
+
+  const switchMode = () => {
+    setIsLogin(!isLogin);
+    setLoading(false);
+    setError("");
+    setPassword("");
+  };
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,7 +49,7 @@ export function CustomerAuthModal({ isOpen, onClose, onAuthSuccess }: CustomerAu
     try {
       if (isLogin) {
         // Login do cliente usando Supabase
-        const result = await signIn(email, password);
+        const result = await withAuthTimeout(signIn(email, password), 10000);
 
         if (!result.success) {
           setError(result.error || "Email ou senha incorretos");
@@ -50,14 +60,18 @@ export function CustomerAuthModal({ isOpen, onClose, onAuthSuccess }: CustomerAu
         }
       } else {
         // Registro do cliente usando Supabase
-        const result = await signUp(email, password, name, phone);
+        const result = await withAuthTimeout(signUp(email, password, name, phone), 10000);
 
         if (!result.success) {
           setError(result.error || "Erro ao criar conta. Tente novamente.");
+        } else if (result.hasSession) {
+          // Já entra logado: fecha e segue sem recarregar
+          toast.success("Conta criada! Bem-vindo(a)!");
+          onAuthSuccess();
+          onClose();
         } else {
           toast.success("Conta criada! Faça login para continuar.");
           setIsLogin(true);
-          setEmail(email);
           setPassword("");
           setName("");
           setPhone("");
@@ -182,7 +196,7 @@ export function CustomerAuthModal({ isOpen, onClose, onAuthSuccess }: CustomerAu
             {isLogin ? "Não tem uma conta?" : "Já tem uma conta?"}{" "}
             <button
               type="button"
-              onClick={() => setIsLogin(!isLogin)}
+              onClick={switchMode}
               className="text-red-400 hover:text-red-300 font-medium transition"
             >
               {isLogin ? "Criar conta" : "Entrar"}

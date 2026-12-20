@@ -14,7 +14,7 @@ interface CustomerAuthContextType {
 
   // Métodos
   signIn: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  signUp: (email: string, password: string, name: string, phone?: string) => Promise<{ success: boolean; error?: string }>;
+  signUp: (email: string, password: string, name: string, phone?: string) => Promise<{ success: boolean; error?: string; hasSession?: boolean }>;
   signOut: () => Promise<void>;
   updateProfile: (data: Partial<CustomerProfile>) => Promise<{ success: boolean; error?: string }>;
   refreshProfile: () => Promise<void>;
@@ -73,19 +73,24 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     initAuth();
 
     // Inscrever em mudanças de autenticação
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+    // NUNCA aguardar chamadas Supabase dentro do callback de auth: o
+    // supabase-js segura um lock durante o callback e o signIn/signUp
+    // nunca resolve (modal preso em "Processando..."). Adiar com setTimeout.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (session?.user) {
         setUser(session.user);
-        
-        // Carregar perfil quando usuário faz login
         if (event === "SIGNED_IN") {
-          try {
-            const profile = await withTimeout(customerAuthService.getProfile(), 8000);
-            setProfile(profile || null);
-          } catch (profileError) {
-            console.error("Erro ao carregar perfil:", profileError);
-            setProfile(null);
-          }
+          const uid = session.user.id;
+          setTimeout(async () => {
+            try {
+              const profile = await withTimeout(customerAuthService.getProfile(), 8000);
+              setProfile(profile || null);
+            } catch (profileError) {
+              console.error("Erro ao carregar perfil:", profileError);
+              setProfile(null);
+            }
+            void uid;
+          }, 0);
         }
       } else {
         setUser(null);
@@ -164,8 +169,16 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     
     if (!result.success) {
       setError(result.error || "Erro ao criar conta");
+    } else if (result.hasSession) {
+      // Cadastro já retorna logado: refletir na hora, sem recarregar
+      try {
+        const { data: { session } } = await withTimeout(supabase.auth.getSession(), 8000);
+        if (session?.user) setUser(session.user);
+      } catch (err) {
+        console.error("Erro ao carregar sessão pós-cadastro:", err);
+      }
     }
-    
+
     return result;
   };
 
