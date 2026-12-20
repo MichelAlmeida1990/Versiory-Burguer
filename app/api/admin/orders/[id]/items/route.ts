@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { supabaseAdmin } from "@/lib/supabase-server";
+import { logDbError } from "@/lib/db-error";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdmin(request);
@@ -19,13 +20,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     p_idempotency_key: key,
   });
   if (error) {
+    logDbError("add_table_item_transaction", error);
     const message = error.message || "";
     const status = /insufficient_stock|product_unavailable|table_order_not_open|idempotency_conflict/.test(message) ? 409
       : /invalid_quantity/.test(message) ? 400 : 503;
     return NextResponse.json({
       error: status === 409 ? "Item indisponível ou mesa já fechada"
         : status === 400 ? "Quantidade inválida"
-        : "Erro ao adicionar item — aplique supabase/PIX_CANAL_MESAS_V1.sql",
+        : "Não foi possível adicionar o item agora. Tente novamente.",
     }, { status });
   }
   return NextResponse.json({ success: true, ...data });

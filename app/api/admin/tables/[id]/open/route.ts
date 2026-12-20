@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { supabaseAdmin } from "@/lib/supabase-server";
+import { logDbError } from "@/lib/db-error";
 
 function idempotencyKey(body: any) {
   const key = body?.idempotencyKey;
@@ -21,8 +22,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     p_idempotency_key: key,
   });
   if (error) {
+    logDbError("open_table_transaction", error);
     const status = /table_not_found/.test(error.message || "") ? 404 : /table_occupied|idempotency_conflict/.test(error.message || "") ? 409 : 503;
-    return NextResponse.json({ error: status === 404 ? "Mesa não encontrada" : status === 409 ? "Mesa já ocupada. Atualize a tela." : "Erro ao abrir mesa — aplique supabase/PIX_CANAL_MESAS_V1.sql" }, { status });
+    return NextResponse.json({ error: status === 404 ? "Mesa não encontrada" : status === 409 ? "Mesa já ocupada. Atualize a tela." : "Não foi possível abrir a mesa agora. Tente novamente." }, { status });
   }
   return NextResponse.json({ success: true, ...data });
 }
