@@ -12,6 +12,7 @@ import toast from "react-hot-toast";
 import { DeliveryToggle } from "@/components/cart/delivery-toggle";
 import { FreeShippingBar } from "@/components/cart/free-shipping-bar";
 import { useStoreSettings } from "@/lib/store-settings";
+import { pixDiscountCents } from "@/lib/order-pricing";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -123,7 +124,7 @@ export default function CheckoutPage() {
               })),
               observation: item.observations || null,
             })),
-            total: formData.paymentMethod === "pix" ? Math.round(total * 0.95 * 100) / 100 : total,
+            total: formData.paymentMethod === "pix" ? (Math.round(total * 100) - pixDiscountCents(Math.round(total * 100))) / 100 : total,
             couponCode: appliedCoupon?.code || null,
             checkoutIdempotencyKey,
           }),
@@ -465,14 +466,16 @@ export default function CheckoutPage() {
                     {formData.paymentMethod === "pix" && (
                       <div className="flex justify-between text-green-600">
                         <span>Desconto PIX</span>
-                        <span>-{formatCurrency(total * 0.05)}</span>
+                        <span>-{formatCurrency(pixDiscountCents(Math.round(total * 100)) / 100)}</span>
                       </div>
                     )}
                     <div className="border-t border-gray-200 pt-3 flex justify-between text-xl font-bold">
                       <span>Total</span>
                       <span className="text-red-600">
                         {formatCurrency(
-                          formData.paymentMethod === "pix" ? total * 0.95 : total
+                          formData.paymentMethod === "pix"
+                            ? (Math.round(total * 100) - pixDiscountCents(Math.round(total * 100))) / 100
+                            : total
                         )}
                       </span>
                     </div>

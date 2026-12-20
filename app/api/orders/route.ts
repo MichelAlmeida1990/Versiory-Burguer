@@ -289,6 +289,10 @@ export async function POST(request: NextRequest) {
       try {
         payment = await ensurePixPayment(order);
       } catch (e: any) {
+        console.error("Pix recusado:", {
+          mpStatus: e?.mpStatus ?? null,
+          mpBody: e?.mpBody ?? null,
+        });
         const { data: refreshed } = await supabaseAdmin
           .from("orders").select("*").eq("id", order.id).maybeSingle();
         const nowTerminal =

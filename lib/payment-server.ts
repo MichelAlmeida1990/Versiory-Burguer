@@ -170,10 +170,19 @@ export async function ensurePixPayment(order: any): Promise<any> {
       return latestPayment(order.id);
     }
     return updated;
-  } catch (error) {
+  } catch (error: any) {
     await supabaseAdmin
       .from("payments")
-      .update({ status: "failed", updated_at: new Date().toISOString() })
+      .update({
+        status: "failed",
+        audit: {
+          ...(payment.audit || {}),
+          mp_error: error?.mpBody
+            ? { status: error.mpStatus ?? null, ...error.mpBody }
+            : { message: error?.message || "erro desconhecido" },
+        },
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", payment.id);
     // Sem QR válido, o pedido não fica preso nem cai para pagamento
     // na entrega: expira e restaura estoque/cupom uma única vez.
