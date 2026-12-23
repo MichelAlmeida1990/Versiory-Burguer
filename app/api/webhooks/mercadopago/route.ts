@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mercadoPagoConfig, verifyMercadoPagoSignature } from "@/lib/mercado-pago";
 import { handleMercadoPagoOrder } from "@/lib/payment-server";
+import { enforceRateLimit } from "@/lib/api-guard";
+import { readJsonBody, MAX_SMALL_BODY_BYTES } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
   try {
+    const limited = await enforceRateLimit(request, "webhooks:mercadopago");
+    if (limited) return limited;
     const config = mercadoPagoConfig();
     const url = new URL(request.url);
-    const body = await request.json().catch(() => ({}));
+    const body = await readJsonBody(request, MAX_SMALL_BODY_BYTES).catch(() => ({}));
     const dataId = String(body?.data?.id || url.searchParams.get("data.id") || "");
     const valid = verifyMercadoPagoSignature({
       secret: config.webhookSecret,

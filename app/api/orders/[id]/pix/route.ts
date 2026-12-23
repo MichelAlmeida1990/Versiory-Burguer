@@ -6,6 +6,8 @@ import {
   publicPayment,
   reconcilePixPayment,
 } from "@/lib/payment-server";
+import { enforceRateLimit } from "@/lib/api-guard";
+import { readJsonBody, MAX_SMALL_BODY_BYTES } from "@/lib/rate-limit";
 
 // Cria/reaproveita o QR Pix do pedido. Dono usa o token do pedido;
 // admin usa Bearer. Nunca expõe id do provedor nem segredo.
@@ -14,8 +16,10 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const limited = await enforceRateLimit(request, "orders:pix");
+    if (limited) return limited;
     const { id } = await params;
-    const body = await request.json().catch(() => ({}));
+    const body = await readJsonBody(request, MAX_SMALL_BODY_BYTES).catch(() => ({}));
     const auth = await requireAdmin(request);
     let query = supabaseAdmin.from("orders").select("*").eq("id", id);
     if (!auth.ok) {
@@ -26,7 +30,7 @@ export async function POST(
     if (error || !order) {
       return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
     }
-    const reconciled = await reconcilePixPayment(order, true).catch(() => null);
+    const reconciled = await reconcilePixPayment(order).catch(() => null);
     const { data: current } = await supabaseAdmin
       .from("orders").select("*").eq("id", id).maybeSingle();
     const payment =

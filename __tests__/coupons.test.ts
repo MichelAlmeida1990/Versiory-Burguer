@@ -10,28 +10,28 @@ const base: CouponRow = {
 
 describe("couponDiscountCents", () => {
   it("percentual sobre o subtotal", () => {
-    expect(couponDiscountCents({ coupon: base, subtotalCents: 5000, usesByPhone: 0 })).toBe(500);
+    expect(couponDiscountCents({ coupon: base, subtotalCents: 5000, usesByPhone: 0, phone: "11999998888" })).toBe(500);
   });
   it("fixo limitado ao subtotal", () => {
     const c = { ...base, discount_type: "fixed" as const, discount_value: 20 };
-    expect(couponDiscountCents({ coupon: c, subtotalCents: 1500, usesByPhone: 0 })).toBe(1500);
+    expect(couponDiscountCents({ coupon: c, subtotalCents: 1500, usesByPhone: 0, phone: "11999998888" })).toBe(1500);
   });
   it("rejeita expirado, inativo e abaixo do mínimo", () => {
     expect(() => couponDiscountCents({
       coupon: { ...base, expires_at: "2020-01-01T00:00:00Z" },
-      subtotalCents: 5000, usesByPhone: 0,
+      subtotalCents: 5000, usesByPhone: 0, phone: "11999998888",
     })).toThrow(CouponError);
     expect(() => couponDiscountCents({
-      coupon: { ...base, active: false }, subtotalCents: 5000, usesByPhone: 0,
+      coupon: { ...base, active: false }, subtotalCents: 5000, usesByPhone: 0, phone: "11999998888",
     })).toThrow(CouponError);
     expect(() => couponDiscountCents({
-      coupon: { ...base, min_subtotal: 60 }, subtotalCents: 5000, usesByPhone: 0,
+      coupon: { ...base, min_subtotal: 60 }, subtotalCents: 5000, usesByPhone: 0, phone: "11999998888",
     })).toThrow(CouponError);
   });
   it("respeita limite por telefone", () => {
     expect(() => couponDiscountCents({
       coupon: { ...base, max_uses_per_phone: 1 },
-      subtotalCents: 5000, usesByPhone: 1,
+      subtotalCents: 5000, usesByPhone: 1, phone: "11999998888",
     })).toThrow(CouponError);
   });
 });

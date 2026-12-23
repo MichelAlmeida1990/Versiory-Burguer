@@ -11,7 +11,7 @@ import { logDbError } from "@/lib/db-error";
 // sem a migration, GET/PUT degradam para só frete grátis.
 const BASE_COLUMNS = "free_shipping_min";
 const RETENTION_COLUMNS =
-  "free_shipping_min, whatsapp_number, eta_min_minutes, eta_max_minutes, repurchase_enabled, repurchase_type, repurchase_value, repurchase_valid_days";
+  "free_shipping_min, whatsapp_number, eta_min_minutes, eta_max_minutes, repurchase_enabled, repurchase_type, repurchase_value, repurchase_valid_days, is_open, opening_hours, min_order_value";
 
 export async function GET(request: NextRequest) {
   const auth = await requireAdmin(request);
@@ -45,6 +45,9 @@ export async function GET(request: NextRequest) {
     repurchase_type: d.repurchase_type ?? "percent",
     repurchase_value: d.repurchase_value ?? null,
     repurchase_valid_days: d.repurchase_valid_days ?? 30,
+    is_open: d.is_open ?? null,
+    opening_hours: d.opening_hours ?? null,
+    min_order_value: d.min_order_value ?? null,
   });
 }
 
@@ -156,6 +159,27 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Validade do cupom inválida" }, { status: 400 });
     }
     patch.repurchase_valid_days = validDays ?? 30;
+  }
+
+  // Gate da loja (Lote C): null = sem gate (não inventa fechamento).
+  if (body.is_open !== undefined) {
+    patch.is_open = body.is_open === null ? null : body.is_open === true;
+  }
+  if (body.opening_hours !== undefined) {
+    if (
+      body.opening_hours !== null &&
+      (typeof body.opening_hours !== "object" || Array.isArray(body.opening_hours))
+    ) {
+      return NextResponse.json({ error: "Horário de funcionamento inválido" }, { status: 400 });
+    }
+    patch.opening_hours = body.opening_hours;
+  }
+  const minOrder = optionalNumber(body.min_order_value);
+  if (minOrder !== undefined) {
+    if (minOrder !== null && (Number.isNaN(minOrder) || minOrder < 0)) {
+      return NextResponse.json({ error: "Pedido mínimo inválido" }, { status: 400 });
+    }
+    patch.min_order_value = minOrder === 0 ? null : minOrder;
   }
 
   const { error } = await supabaseAdmin

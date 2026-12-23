@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createOrderReview } from "@/lib/retention-server";
 import { RetentionError } from "@/lib/retention";
+import { enforceRateLimit } from "@/lib/api-guard";
+import { readJsonBody, MAX_SMALL_BODY_BYTES } from "@/lib/rate-limit";
 
 // Avaliação pós-pedido: 1 por pedido, só entregue, token do pedido
 // valida no servidor (nunca confia no front).
@@ -9,8 +11,10 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const limited = await enforceRateLimit(request, "orders:review");
+    if (limited) return limited;
     const { id } = await params;
-    const body = await request.json().catch(() => ({}));
+    const body = await readJsonBody(request, MAX_SMALL_BODY_BYTES).catch(() => ({}));
     const review = await createOrderReview({
       orderId: id,
       token: body?.token,

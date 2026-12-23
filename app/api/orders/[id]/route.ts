@@ -1,16 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { requireAdmin } from "@/lib/admin-auth";
-
-const ALLOWED_STATUSES = [
-  "pending",
-  "confirmed",
-  "preparing",
-  "ready",
-  "delivering",
-  "delivered",
-  "cancelled",
-] as const;
+import { readJsonBody, BodyTooLargeError, MAX_SMALL_BODY_BYTES } from "@/lib/rate-limit";
 
 export async function PUT(
   request: NextRequest,
@@ -21,7 +12,7 @@ export async function PUT(
 
   try {
     const { id: orderId } = await params;
-    const body = await request.json();
+    const body = await readJsonBody(request, MAX_SMALL_BODY_BYTES);
     const {
       customer_name,
       customer_phone,
@@ -38,30 +29,22 @@ export async function PUT(
       );
     }
 
-    if (
-      status !== undefined &&
-      status !== null &&
-      !ALLOWED_STATUSES.includes(status as (typeof ALLOWED_STATUSES)[number])
-    ) {
-      return NextResponse.json({ error: "Status inválido" }, { status: 400 });
+    // Status só muda pela matriz única em PATCH /status (cancelar
+    // restaura estoque/cupom; pago exige estorno). PUT aqui é só
+    // edição cadastral — status cru furava a matriz.
+    if (status !== undefined && status !== null) {
+      return NextResponse.json(
+        { error: "Status muda só pelo fluxo de status do pedido", code: "use_status_flow" },
+        { status: 409 }
+      );
     }
-
-    // Buscar pedido atual para verificar mudança de status
     const { data: currentOrder } = await supabaseAdmin
       .from("orders")
       .select("status, payment_method, payment_status")
       .eq("id", orderId)
-      .single();
-
-    if (
-      status && !["pending", "cancelled"].includes(status) &&
-      currentOrder?.payment_method === "pix" &&
-      currentOrder?.payment_status === "pending"
-    ) {
-      return NextResponse.json(
-        { error: "Aguardando pagamento Pix" },
-        { status: 409 }
-      );
+      .maybeSingle();
+    if (!currentOrder) {
+      return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
     }
     // Atualizar pedido
     const { data: updatedOrder, error: updateError } = await supabaseAdmin
@@ -71,7 +54,6 @@ export async function PUT(
         customer_phone,
         customer_email,
         delivery_address,
-        status,
         updated_at: new Date().toISOString(),
       })
       .eq("id", orderId)
@@ -80,19 +62,14 @@ export async function PUT(
 
     if (updateError) throw updateError;
 
-    // Se o status mudou, registrar no histórico
-    if (status && currentOrder && currentOrder.status !== status) {
-      await supabaseAdmin.from("order_status_history").insert({
-        order_id: orderId,
-        status,
-      });
-    }
-
     return NextResponse.json(updatedOrder);
   } catch (error: any) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("Erro ao atualizar pedido:", error);
     return NextResponse.json(
-      { error: error.message || "Erro ao atualizar pedido" },
+      { error: "Erro ao atualizar pedido" },
       { status: 500 }
     );
   }
@@ -136,7 +113,7 @@ export async function DELETE(
       );
     }
     if (!existingOrder.inventory_restored_at) {
-      const { error: restoreError } = await supabaseAdmin.rpc("expire_pix_order", {
+      const { error: restoreError } = await supabaseAdmin.rpc("cancel_order_restore", {
         p_order_id: orderId,
         p_reason: "cancelled",
       });

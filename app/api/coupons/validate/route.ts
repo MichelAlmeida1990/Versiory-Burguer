@@ -3,12 +3,16 @@ import { priceOrder, PricingError } from "@/lib/order-pricing";
 import { CouponError } from "@/lib/coupons";
 import { resolveCouponDiscount } from "@/lib/coupon-server";
 import { supabaseAdmin } from "@/lib/supabase-server";
+import { enforceRateLimit } from "@/lib/api-guard";
+import { readJsonBody, BodyTooLargeError } from "@/lib/rate-limit";
 
 // Valida cupom no servidor a partir dos itens (ids/quantidades).
 // Retorna só o desconto calculado — nunca a regra completa do cupom.
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const limited = await enforceRateLimit(request, "coupons:validate");
+    if (limited) return limited;
+    const body = await readJsonBody(request);
     const { code, phone, items } = body || {};
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
@@ -77,6 +81,9 @@ export async function POST(request: NextRequest) {
       subtotal: priced.subtotal,
     });
   } catch (e) {
+    if (e instanceof BodyTooLargeError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
     if (e instanceof CouponError || e instanceof PricingError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }

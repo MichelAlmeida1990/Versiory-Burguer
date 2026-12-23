@@ -62,9 +62,9 @@ describe("cupom de recompra", () => {
       })
     ).toEqual({ enabled: true, discountType: "percent", discountValue: 10, validDays: 15 });
   });
-  it("código VOLTA-XXXXXX", () => {
-    expect(repurchaseCouponCode("abc234")).toBe("VOLTA-ABC234");
-    expect(repurchaseCouponCode()).toMatch(/^VOLTA-[A-Z0-9]{6}$/);
+  it("código VOLTA-XXXXXXXXXX (crypto, 10 chars)", () => {
+    expect(repurchaseCouponCode("abc234defg")).toBe("VOLTA-ABC234DEFG");
+    expect(repurchaseCouponCode()).toMatch(/^VOLTA-[A-Z2-9]{10}$/);
   });
   it("cupom vinculado só vale para o telefone dono", () => {
     const coupon: CouponRow = {
