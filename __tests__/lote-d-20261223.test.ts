@@ -42,10 +42,10 @@ describe("Lote D: Next, deps e Leaflet npm", () => {
 
 describe("Lote D: CI, scheduler, backup, log", () => {
   it("workflows existem e exigem secret", () => {
-    expect(read(".github/workflows/ci.yml")).toContain("npm run test:run");
-    expect(read(".github/workflows/expire-orders.yml")).toContain("EATS_CRON_SECRET");
-    expect(read(".github/workflows/expire-orders.yml")).toContain("*/10 * * * *");
-    expect(read(".github/workflows/backup.yml")).toContain("SUPABASE_DB_URL");
+    expect(read("docs/github-workflows/ci.yml")).toContain("npm run test:run");
+    expect(read("docs/github-workflows/expire-orders.yml")).toContain("EATS_CRON_SECRET");
+    expect(read("docs/github-workflows/expire-orders.yml")).toContain("*/10 * * * *");
+    expect(read("docs/github-workflows/backup.yml")).toContain("SUPABASE_DB_URL");
     expect(read(".github/dependabot.yml")).toContain("package-ecosystem: npm");
   });
   it("log proprio fechado p/ anon e sanitiza PII/segredo", () => {

@@ -1,0 +1,19 @@
+name: Backup semanal
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: pg_dump
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges -Fc -f "backup-$(date +%F).dump"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup
+          path: "*.dump"
+          retention-days: 30
