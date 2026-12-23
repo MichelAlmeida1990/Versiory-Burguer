@@ -1,0 +1,13 @@
+name: Expire payments
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  expire:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chamar varredura de expiração
+        run: |
+          curl -fsS -X POST "https://versioryburguer.vercel.app/api/payments/expire" \
+            -H "Authorization: Bearer ${{ secrets.EATS_CRON_SECRET }}"

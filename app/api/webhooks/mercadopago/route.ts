@@ -3,6 +3,7 @@ import { mercadoPagoConfig, verifyMercadoPagoSignature } from "@/lib/mercado-pag
 import { handleMercadoPagoOrder } from "@/lib/payment-server";
 import { enforceRateLimit } from "@/lib/api-guard";
 import { readJsonBody, MAX_SMALL_BODY_BYTES } from "@/lib/rate-limit";
+import { recordIncident } from "@/lib/incident-log";
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,6 +27,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true });
   } catch (error: any) {
     console.error("Webhook Mercado Pago:", error?.message);
+    await recordIncident({
+      source: "webhook-mercadopago",
+      message: `Falha no webhook: ${error?.message || "erro desconhecido"}`,
+    });
     return NextResponse.json(
       { error: "Falha temporária" },
       { status: error?.status === 503 ? 503 : 500 }
