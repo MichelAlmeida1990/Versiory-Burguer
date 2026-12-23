@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { reconcilePixPayment } from "@/lib/payment-server";
+import { cancelOrderRestore, reconcilePixPayment, NON_PIX_PENDING_TTL_MINUTES } from "@/lib/payment-server";
 
 // Varredura de Pix expirado. Protegida por CRON_SECRET; reconcilia no
 // MP antes de expirar e restaura estoque/cupom uma única vez via RPC.
@@ -28,7 +28,29 @@ async function expirePayments(request: NextRequest) {
       // Próxima varredura tenta de novo; nunca expira por chute.
     }
   }
-  return NextResponse.json({ processed });
+
+  // Não-Pix (dinheiro/cartão na entrega) pendente sem aceite também
+  // expira: flood não segura estoque/cupom para sempre.
+  const staleBefore = new Date(
+    Date.now() - NON_PIX_PENDING_TTL_MINUTES * 60_000
+  ).toISOString();
+  const { data: staleOrders } = await supabaseAdmin
+    .from("orders")
+    .select("id")
+    .eq("status", "pending")
+    .eq("payment_status", "not_required")
+    .lte("created_at", staleBefore)
+    .limit(100);
+  let expiredNonPix = 0;
+  for (const stale of staleOrders || []) {
+    try {
+      const result = await cancelOrderRestore(stale.id, "expired");
+      if (result?.changed) expiredNonPix += 1;
+    } catch {
+      // Próxima varredura tenta de novo.
+    }
+  }
+  return NextResponse.json({ processed, expired_non_pix: expiredNonPix });
 }
 
 // Vercel Cron chama GET e envia Authorization: Bearer <CRON_SECRET>;

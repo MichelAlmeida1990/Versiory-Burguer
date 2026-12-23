@@ -40,6 +40,15 @@ function sanitize(body: any) {
       body?.max_uses_per_phone === null || body?.max_uses_per_phone === ""
         ? null
         : Math.max(1, Math.floor(Number(body.max_uses_per_phone)) || 1),
+    // Teto global e teto de desconto (Lote C): vazio = sem teto.
+    max_uses:
+      body?.max_uses === null || body?.max_uses === "" || body?.max_uses === undefined
+        ? null
+        : Math.max(1, Math.floor(Number(body.max_uses)) || 1),
+    max_discount:
+      body?.max_discount === null || body?.max_discount === "" || body?.max_discount === undefined
+        ? null
+        : Math.max(0, Number(body.max_discount) || 0) || null,
     starts_at: body?.starts_at || null,
     expires_at: body?.expires_at || null,
     active: body?.active !== false,

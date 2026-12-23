@@ -62,6 +62,17 @@ async function applyCharge(order: any, payment: any, charge: PixCharge) {
     if (error) throw error;
     return data;
   }
+  if (decision.action === "refunded") {
+    // Estorno confirmado pelo MP: fecha pedido/pagamento e restaura
+    // estoque/cupom se não entregue (RPC idempotente).
+    const { data, error } = await supabaseAdmin.rpc("mark_pix_order_refunded", {
+      p_order_id: order.id,
+      p_payment_id: payment.id,
+      p_provider_status: charge.status,
+    });
+    if (error) throw error;
+    return data;
+  }
   await supabaseAdmin
     .from("payments")
     .update({
@@ -72,12 +83,37 @@ async function applyCharge(order: any, payment: any, charge: PixCharge) {
       expires_at: payment.expires_at || charge.expiresAt,
       audit: {
         ...(payment.audit || {}),
-        ...(decision.action === "ignore" ? { ignored_reason: decision.reason } : {}),
+        ...(decision.action === "ignore"
+          ? {
+              ignored_reason: decision.reason,
+              // Órfã/duplicada paga: dinheiro entrou sem pedido vivo.
+              // Nunca some em silêncio — fica marcada p/ estorno.
+              ...(["pagamento_orfao", "pagamento_duplicado"].includes(decision.reason)
+                ? {
+                    refund_required: true,
+                    refund_required_at: new Date().toISOString(),
+                    refund_reason: decision.reason,
+                  }
+                : {}),
+            }
+          : {}),
       },
       updated_at: new Date().toISOString(),
     })
     .eq("id", payment.id);
   return { changed: false, decision: decision.action };
+}
+
+/** Espera curta pelo QR da cobrança pending vencedora do claim. */
+async function waitForPendingQr(orderId: string) {
+  for (let i = 0; i < 10; i++) {
+    const payment = await latestPayment(orderId).catch(() => null);
+    if (!payment || payment.status !== "pending" || payment.qr_code) {
+      return payment;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return latestPayment(orderId).catch(() => null);
 }
 
 /** Cria ou reaproveita a cobrança Pix ativa do pedido (idempotente). */
@@ -96,14 +132,22 @@ export async function ensurePixPayment(order: any): Promise<any> {
   }
 
   const existing = await latestPayment(order.id);
-  if (existing?.status === "pending" && existing.qr_code) {
+  if (existing?.status === "pending") {
     if (existing.expires_at && new Date(existing.expires_at).getTime() <= Date.now()) {
       await expireOrder(order.id, "expired");
       const error: any = new Error("Pix expirado. Faça um novo pedido.");
       error.status = 409;
       throw error;
     }
-    return existing;
+    if (existing.qr_code) return existing;
+    // Claim em andamento (outra requisição criando a cobrança):
+    // NUNCA cria uma segunda — espera o QR do vencedor.
+    const winner = await waitForPendingQr(order.id);
+    if (winner?.qr_code) return winner;
+    if (winner?.status === "paid") return winner;
+    const error: any = new Error("Pix sendo gerado. Tente novamente em instantes.");
+    error.status = 409;
+    throw error;
   }
 
   const attempt = existing ? Number(existing.attempt || 1) + 1 : 1;
@@ -132,9 +176,11 @@ export async function ensurePixPayment(order: any): Promise<any> {
     .select()
     .single();
   if (insertError) {
-    // Corrida entre dois cliques: reaproveita a tentativa vencedora.
-    const winner = await latestPayment(order.id);
-    if (winner?.status === "pending") return winner;
+    // Corrida entre dois cliques: o índice único (pending por pedido
+    // / order+attempt / external_reference) elege um vencedor; o
+    // perdedor espera o QR dele em vez de cobrar de novo.
+    const winner = await waitForPendingQr(order.id);
+    if (winner?.qr_code || winner?.status === "paid") return winner;
     throw insertError;
   }
 
@@ -276,3 +322,20 @@ export async function handleMercadoPagoOrder(externalId: string) {
   if (error || !order) return { ignored: true, reason: "order_not_found" };
   return applyCharge(order, payment, charge);
 }
+
+/**
+ * Cancela restaurando estoque/cupom uma única vez (RPC
+ * cancel_order_restore). Pedido pago NÃO cancela aqui: retorna
+ * { refund_required: true } p/ o fluxo de estorno registrado.
+ */
+export async function cancelOrderRestore(orderId: string, reason = "cancelled") {
+  const { data, error } = await supabaseAdmin.rpc("cancel_order_restore", {
+    p_order_id: orderId,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** TTL de pedido não-Pix pendente (dinheiro/cartão sem aceite). */
+export const NON_PIX_PENDING_TTL_MINUTES = 120;

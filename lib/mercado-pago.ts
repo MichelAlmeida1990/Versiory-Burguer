@@ -97,6 +97,7 @@ export type PixDecision =
   | { action: "paid" }
   | { action: "expired" }
   | { action: "cancelled" }
+  | { action: "refunded" }
   | { action: "pending" }
   | { action: "ignore"; reason: string };
 
@@ -125,19 +126,34 @@ export function decidePixTransition(params: {
   if (!Number.isFinite(charge.amountCents) || Math.abs(charge.amountCents - cents(order.total)) > 1) {
     return { action: "ignore", reason: "valor_divergente" };
   }
-  if (order.payment_status === "paid" || order.status === "delivered") {
+  const status = charge.status.toLowerCase();
+  const chargePaid = ["processed", "approved", "paid"].includes(status);
+  const chargeRefunded = ["refunded", "charged_back"].includes(status);
+
+  if (order.payment_status === "paid") {
+    // Estorno confirmado pelo provedor em pedido pago: fecha o ciclo.
+    if (chargeRefunded) return { action: "refunded" };
+    // Segunda cobrança paga no mesmo pedido (órfã/duplicada): não
+    // ressuscita nem ignora em silêncio — estorno a registrar.
+    if (chargePaid) return { action: "ignore", reason: "pagamento_duplicado" };
     return { action: "ignore", reason: "pedido_terminal" };
   }
-  if (["cancelled", "refunded"].includes(order.payment_status || "") || order.status === "cancelled") {
-    // Pagamento tardio em pedido cancelado/expirado não ressuscita:
-    // fica para estorno/conciliação manual registrada.
+  if (order.status === "delivered") {
+    if (chargeRefunded) return { action: "refunded" };
+    return { action: "ignore", reason: "pedido_terminal" };
+  }
+  if (["cancelled", "refunded", "expired"].includes(order.payment_status || "") || order.status === "cancelled") {
+    // Pagamento tardio/órfão em pedido cancelado/expirado não
+    // ressuscita: marca refund_required p/ estorno registrado.
+    if (chargePaid) return { action: "ignore", reason: "pagamento_orfao" };
+    if (chargeRefunded) return { action: "refunded" };
     return { action: "ignore", reason: "pedido_cancelado" };
   }
 
-  const status = charge.status.toLowerCase();
-  if (["processed", "approved", "paid"].includes(status)) return { action: "paid" };
-  if (["expired"].includes(status)) return { action: "expired" };
-  if (["cancelled", "canceled", "rejected", "refunded", "charged_back"].includes(status)) {
+  if (chargePaid) return { action: "paid" };
+  if (status === "expired") return { action: "expired" };
+  if (chargeRefunded) return { action: "refunded" };
+  if (["cancelled", "canceled", "rejected"].includes(status)) {
     return { action: "cancelled" };
   }
   return { action: "pending" };

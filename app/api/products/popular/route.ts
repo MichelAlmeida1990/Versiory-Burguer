@@ -1,13 +1,16 @@
 export const dynamic = 'force-dynamic';
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/api-guard";
 import { supabaseAdmin } from "@/lib/supabase-server";
 
 // "Mais pedidos" baseado em pedidos reais (order_items agregados).
 // Retorna só ids + quantidade vendida; o front cruza com o catálogo
 // público. Sem pedidos suficientes, o front cai para os destaques
 // configurados (products.featured).
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const limited = await enforceRateLimit(request, "products:popular");
+  if (limited) return limited;
   try {
     const { data, error } = await supabaseAdmin
       .from("order_items")

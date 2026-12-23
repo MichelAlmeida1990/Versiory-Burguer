@@ -29,7 +29,7 @@ export function PromotionsPanel() {
   const [products, setProducts] = useState<any[]>([]);
   const [form, setForm] = useState({
     code: "", discount_type: "percent", discount_value: "",
-    min_subtotal: "", max_uses_per_phone: "", expires_at: "",
+    min_subtotal: "", max_uses_per_phone: "", max_uses: "", max_discount: "", expires_at: "",
   });
 
   const load = useCallback(async () => {
@@ -69,13 +69,15 @@ export function PromotionsPanel() {
         discount_value: Number(form.discount_value),
         min_subtotal: Number(form.min_subtotal) || 0,
         max_uses_per_phone: form.max_uses_per_phone || null,
+        max_uses: form.max_uses || null,
+        max_discount: form.max_discount || null,
         expires_at: form.expires_at || null,
       }),
     });
     const data = await res.json();
     if (!res.ok) { toast.error(data.error || "Erro ao criar cupom"); return; }
     toast.success("Cupom criado!");
-    setForm({ code: "", discount_type: "percent", discount_value: "", min_subtotal: "", max_uses_per_phone: "", expires_at: "" });
+    setForm({ code: "", discount_type: "percent", discount_value: "", min_subtotal: "", max_uses_per_phone: "", max_uses: "", max_discount: "", expires_at: "" });
     load();
   };
 
@@ -215,6 +217,10 @@ export function PromotionsPanel() {
             onChange={(e) => setForm({ ...form, min_subtotal: e.target.value })} className={inputCls} />
           <input type="number" min="1" placeholder="Usos por telefone (vazio = livre)" value={form.max_uses_per_phone}
             onChange={(e) => setForm({ ...form, max_uses_per_phone: e.target.value })} className={inputCls} />
+          <input type="number" min="1" placeholder="Usos no total (vazio = livre)" value={form.max_uses}
+            onChange={(e) => setForm({ ...form, max_uses: e.target.value })} className={inputCls} />
+          <input type="number" min="0" step="0.01" placeholder="Desconto máximo (R$, vazio = livre)" value={form.max_discount}
+            onChange={(e) => setForm({ ...form, max_discount: e.target.value })} className={inputCls} />
           <input type="datetime-local" value={form.expires_at}
             onChange={(e) => setForm({ ...form, expires_at: e.target.value })} className={inputCls} />
         </div>
@@ -230,6 +236,8 @@ export function PromotionsPanel() {
                 {c.discount_type === "percent" ? `${c.discount_value}%` : formatCurrency(c.discount_value)}
                 {c.min_subtotal > 0 && ` · mín. ${formatCurrency(c.min_subtotal)}`}
                 {c.max_uses_per_phone && ` · ${c.max_uses_per_phone}x/telefone`}
+                {c.max_uses && ` · ${c.max_uses}x no total`}
+                {c.max_discount && ` · teto ${formatCurrency(c.max_discount)}`}
                 {c.expires_at && ` · até ${new Date(c.expires_at).toLocaleDateString("pt-BR")}`}
               </span>
               <span className={`text-xs font-bold ${c.active ? "text-green-400" : "text-gray-500"}`}>

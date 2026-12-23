@@ -16,7 +16,18 @@ export interface CouponRow {
   active: boolean | null;
   /** Cupom de recompra: só este telefone (dígitos) pode usar. */
   bound_phone?: string | null;
+  /** Teto global de resgates (todos os telefones); null = sem teto. */
+  max_uses?: number | null;
+  /** Teto do desconto em reais; null = sem teto. */
+  max_discount?: number | null;
 }
+
+/**
+ * Mensagem única anti-oráculo: código inexistente, inativo, fora da
+ * janela, vinculado a outro telefone ou esgotado respondem igual —
+ * ninguém enumera cupom nem descobre a regra pela mensagem.
+ */
+export const COUPON_INVALID_MESSAGE = "Cupom inválido ou indisponível";
 
 export class CouponError extends Error {
   status: number;
@@ -31,7 +42,9 @@ export function normalizeCouponCode(code: unknown): string {
 }
 
 export function normalizePhone(phone: unknown): string {
-  return typeof phone === "string" ? phone.replace(/\D/g, "") : "";
+  let digits = typeof phone === "string" ? phone.replace(/\D/g, "") : "";
+  if (digits.length >= 12 && digits.startsWith("55")) digits = digits.slice(2);
+  return digits;
 }
 
 /**
@@ -42,6 +55,8 @@ export function couponDiscountCents(params: {
   coupon: CouponRow | null;
   subtotalCents: number;
   usesByPhone: number;
+  /** Resgates globais (não restaurados) p/ o teto max_uses. */
+  usesGlobal?: number;
   /** Telefone de quem está usando (dígitos), p/ cupom vinculado. */
   phone?: string;
   now?: Date;
@@ -49,36 +64,32 @@ export function couponDiscountCents(params: {
   const { coupon, subtotalCents, usesByPhone } = params;
   const now = params.now ?? new Date();
 
-  if (!coupon || coupon.active === false) {
-    throw new CouponError("Cupom inválido");
+  const invalid = () => new CouponError(COUPON_INVALID_MESSAGE, 409);
+  if (!coupon || coupon.active === false) throw invalid();
+  // Vínculo: cupom sempre exige telefone válido de quem usa; cupom
+  // pessoal (bound_phone) só vale para aquele telefone.
+  const phone = normalizePhone(params.phone);
+  if (!phone) throw invalid();
+  if (coupon.bound_phone && phone !== normalizePhone(coupon.bound_phone)) {
+    throw invalid();
   }
-  if (coupon.bound_phone) {
-    const phone = normalizePhone(params.phone);
-    if (!phone) {
-      throw new CouponError("Informe seu telefone para usar este cupom");
-    }
-    if (phone !== normalizePhone(coupon.bound_phone)) {
-      throw new CouponError("Este cupom é pessoal e não vale para este telefone");
-    }
-  }
-  if (coupon.starts_at && new Date(coupon.starts_at) > now) {
-    throw new CouponError("Este cupom ainda não está valendo");
-  }
-  if (coupon.expires_at && new Date(coupon.expires_at) < now) {
-    throw new CouponError("Este cupom expirou");
-  }
+  if (coupon.starts_at && new Date(coupon.starts_at) > now) throw invalid();
+  if (coupon.expires_at && new Date(coupon.expires_at) < now) throw invalid();
   const minCents = Math.round(Number(coupon.min_subtotal || 0) * 100);
-  if (subtotalCents < minCents) {
-    throw new CouponError(
-      `Este cupom vale para pedidos a partir de R$ ${(minCents / 100).toFixed(2).replace(".", ",")}`
-    );
-  }
+  if (subtotalCents < minCents) throw invalid();
   if (
     coupon.max_uses_per_phone !== null &&
     coupon.max_uses_per_phone !== undefined &&
     usesByPhone >= coupon.max_uses_per_phone
   ) {
-    throw new CouponError("Você já usou este cupom o número máximo de vezes");
+    throw invalid();
+  }
+  if (
+    coupon.max_uses !== null &&
+    coupon.max_uses !== undefined &&
+    (params.usesGlobal ?? 0) >= coupon.max_uses
+  ) {
+    throw invalid();
   }
 
   let discountCents: number;
@@ -88,6 +99,10 @@ export function couponDiscountCents(params: {
   } else {
     discountCents = Math.round(Number(coupon.discount_value || 0) * 100);
   }
-  // Desconto nunca passa do subtotal.
-  return Math.max(0, Math.min(discountCents, subtotalCents));
+  // Teto max_discount (reais) e nunca acima do subtotal.
+  const capCents =
+    coupon.max_discount === null || coupon.max_discount === undefined
+      ? subtotalCents
+      : Math.min(subtotalCents, Math.round(Number(coupon.max_discount) * 100));
+  return Math.max(0, Math.min(discountCents, capCents));
 }

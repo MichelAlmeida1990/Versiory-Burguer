@@ -73,17 +73,29 @@ export function normalizeRepurchaseConfig(raw: any): RepurchaseConfig | null {
   return { enabled: true, discountType, discountValue, validDays };
 }
 
-/** Código único e legível: VOLTA-XXXXXX (sufixo aleatório injetável p/ teste). */
+/**
+ * Código único e legível: VOLTA-XXXXXXXXXX (10 chars, ~49 bits).
+ * Aleatoriedade criptográfica (crypto.getRandomValues, sem viés de
+ * módulo via rejection sampling) — Math.random era enumerável.
+ * Sufixo injetável só p/ teste.
+ */
 export function repurchaseCouponCode(randomPart?: string): string {
   const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   let suffix = (randomPart || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (suffix.length < 6) {
+  if (suffix.length < 10) {
     suffix = "";
-    for (let i = 0; i < 6; i++) {
-      suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+    const limit = 256 - (256 % alphabet.length);
+    while (suffix.length < 10) {
+      const bytes = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(bytes);
+      for (const byte of bytes) {
+        if (byte >= limit) continue;
+        suffix += alphabet[byte % alphabet.length];
+        if (suffix.length === 10) break;
+      }
     }
   }
-  return `VOLTA-${suffix.slice(0, 6)}`;
+  return `VOLTA-${suffix.slice(0, 10)}`;
 }
 
 export function repurchaseExpiry(validDays: number, now = new Date()): string {

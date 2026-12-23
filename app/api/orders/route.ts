@@ -22,6 +22,11 @@ import {
   fetchOrderReview,
   fetchRetentionSettings,
 } from "@/lib/retention-server";
+import { enforceRateLimit } from "@/lib/api-guard";
+import { readJsonBody, BodyTooLargeError } from "@/lib/rate-limit";
+import { validateCustomer, assertStoreGate, GateError, normalizeBrPhone } from "@/lib/store-gate";
+import { fetchStoreGateConfig } from "@/lib/store-gate-server";
+import { normalizePhone } from "@/lib/coupons";
 
 // Enriquece o pedido p/ acompanhamento: WhatsApp da loja, ETA
 // cadastrado, avaliação existente e cupom de recompra (se entregue).
@@ -41,8 +46,14 @@ async function enrichOrder(order: any) {
     fetchOrderReview(current.id),
     ensureRepurchaseCoupon(current),
   ]);
+  const {
+    access_token: _token,
+    checkout_idempotency_key: _idem,
+    checkout_key: _checkoutKey,
+    ...safeOrder
+  } = current;
   return {
-    ...current,
+    ...safeOrder,
     payment: publicPayment(payment),
     store_whatsapp: settings.whatsappNumber,
     eta_min_minutes: settings.etaMinMinutes,
@@ -52,9 +63,33 @@ async function enrichOrder(order: any) {
   };
 }
 
+/**
+ * Projeção mínima da criação/replay: sem PII, sem chaves internas.
+ * access_token só vai p/ quem provou vínculo (criação ou replay com
+ * telefone+email do pedido); QR só dentro de payment, idem.
+ */
+function minimalOrder(order: any, payment: any, includeToken: boolean) {
+  return {
+    id: order.id,
+    status: order.status,
+    payment_status: order.payment_status,
+    payment_method: order.payment_method,
+    delivery_type: order.delivery_type,
+    total: order.total,
+    delivery_fee: order.delivery_fee,
+    discount: order.discount,
+    payment_expires_at: order.payment_expires_at,
+    created_at: order.created_at,
+    ...(includeToken ? { access_token: order.access_token } : {}),
+    payment: publicPayment(payment),
+  };
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const limited = await enforceRateLimit(request, "orders:create");
+    if (limited) return limited;
+    const body = await readJsonBody(request);
     const {
       name, phone, email, address, complement, neighborhood, city, zipCode,
       paymentMethod, deliveryType, items, total, table_id, couponCode,
@@ -81,8 +116,23 @@ export async function POST(request: NextRequest) {
     if (!["card", "pix", "cash"].includes(effectivePaymentMethod)) {
       return NextResponse.json({ error: "Forma de pagamento inválida" }, { status: 400 });
     }
+    // Cliente/endereço validados no servidor (front é só UX).
+    let customer: { name: string; phone: string; email: string };
+    try {
+      customer = validateCustomer({
+        name, phone, email, address, neighborhood, city, zipCode,
+        deliveryType: effectiveDeliveryType,
+      });
+    } catch (e) {
+      if (e instanceof GateError) {
+        return NextResponse.json({ error: e.message }, { status: e.status });
+      }
+      throw e;
+    }
+    // Chave forte e não-enumerável: checkout:<uuid> (crypto do front).
     const idempotencyKey =
-      typeof checkoutIdempotencyKey === "string" && /^[A-Za-z0-9._:-]{8,120}$/.test(checkoutIdempotencyKey)
+      typeof checkoutIdempotencyKey === "string" &&
+      /^checkout:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(checkoutIdempotencyKey)
         ? checkoutIdempotencyKey
         : null;
     if (!idempotencyKey) {
@@ -96,6 +146,18 @@ export async function POST(request: NextRequest) {
       .eq("checkout_idempotency_key", idempotencyKey)
       .maybeSingle();
     if (existing) {
+      // Prova de vínculo: telefone+email do pedido. Sem prova, o
+      // replay não devolve id, PII, access_token nem QR — só diz que
+      // a tentativa já existe (chave vazada/adivinhada não vaza nada).
+      const proofOk =
+        normalizePhone(existing.customer_phone) === customer.phone &&
+        String(existing.customer_email || "").trim().toLowerCase() === customer.email;
+      if (!proofOk) {
+        return NextResponse.json(
+          { error: "Tentativa de checkout já registrada.", code: "checkout_attempt_exists" },
+          { status: 409 }
+        );
+      }
       const terminal =
         existing.status === "cancelled" ||
         ["expired", "cancelled", "refunded"].includes(existing.payment_status || "");
@@ -134,7 +196,7 @@ export async function POST(request: NextRequest) {
       }
       return NextResponse.json({
         success: true, duplicate: true, id: existing.id,
-        order: { ...existing, payment: publicPayment(payment) },
+        order: minimalOrder(existing, payment, true),
       });
     }
 
@@ -177,6 +239,11 @@ export async function POST(request: NextRequest) {
       }));
     }
 
+    const { data: optionGroups } = await supabaseAdmin
+      .from("product_options")
+      .select("id, product_id, name, type, required")
+      .in("product_id", productIds);
+
     const { data: channelPrices } = await supabaseAdmin
       .from("product_channel_prices")
       .select("product_id, channel, price, available")
@@ -194,12 +261,13 @@ export async function POST(request: NextRequest) {
         freeShippingMinCents,
         channel: "own",
         channelPrices: channelPrices || [],
+        optionGroups: optionGroups || [],
       });
       let couponDiscountCents = 0;
       if (couponCode) {
         const resolved = await resolveCouponDiscount({
           code: couponCode,
-          phone,
+          phone: customer.phone,
           subtotalCents: Math.round(base.subtotal * 100),
         });
         couponDiscountCents = resolved.discountCents;
@@ -218,9 +286,22 @@ export async function POST(request: NextRequest) {
         freeShippingMinCents,
         channel: "own",
         channelPrices: channelPrices || [],
+        optionGroups: optionGroups || [],
       });
+      // Gate da loja (aberta/horário/mínimo/área) + total positivo:
+      // cupom 100% + desconto Pix não gera pedido de R$ 0.
+      assertStoreGate({
+        config: await fetchStoreGateConfig(),
+        deliveryType: effectiveDeliveryType,
+        neighborhood,
+        city,
+        subtotalCents: Math.round(priced.subtotal * 100),
+      });
+      if (Math.round(priced.total * 100) <= 0) {
+        throw new GateError("Total do pedido inválido", 409);
+      }
     } catch (e) {
-      if (e instanceof PricingError || e instanceof CouponError) {
+      if (e instanceof PricingError || e instanceof CouponError || e instanceof GateError) {
         return NextResponse.json({ error: e.message }, { status: e.status });
       }
       throw e;
@@ -237,9 +318,9 @@ export async function POST(request: NextRequest) {
       {
         p_order: {
           user_id: null,
-          customer_name: name || "Cliente",
-          customer_phone: phone || null,
-          customer_email: email || null,
+          customer_name: customer.name,
+          customer_phone: customer.phone,
+          customer_email: customer.email,
           delivery_address: fullAddress,
           payment_method: effectivePaymentMethod,
           delivery_type: effectiveDeliveryType,
@@ -272,11 +353,11 @@ export async function POST(request: NextRequest) {
       if (/product_unavailable/.test(message)) {
         return NextResponse.json({ error: "Produto indisponível" }, { status: 409 });
       }
-      if (/coupon_limit_reached/.test(message)) {
-        return NextResponse.json({ error: "Cupom já utilizado neste telefone" }, { status: 409 });
-      }
-      if (/coupon_unavailable/.test(message)) {
-        return NextResponse.json({ error: "Cupom indisponível" }, { status: 409 });
+      if (/coupon_limit_reached|coupon_unavailable/.test(message)) {
+        return NextResponse.json(
+          { error: "Cupom inválido ou indisponível" },
+          { status: 409 }
+        );
       }
       logDbError("create_order_transaction", createError);
       return NextResponse.json(
@@ -312,13 +393,30 @@ export async function POST(request: NextRequest) {
       payment = await latestPayment(order.id).catch(() => null);
     }
 
+    if (created.duplicate) {
+      const proofOk =
+        normalizePhone(order.customer_phone) === customer.phone &&
+        String(order.customer_email || "").trim().toLowerCase() === customer.email;
+      if (!proofOk) {
+        return NextResponse.json(
+          { error: "Tentativa de checkout já registrada.", code: "checkout_attempt_exists" },
+          { status: 409 }
+        );
+      }
+    }
     return NextResponse.json({
       success: true,
       duplicate: Boolean(created.duplicate),
       id: order.id,
-      order: { ...order, payment: publicPayment(payment) },
+      order: minimalOrder(order, payment, true),
     });
   } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Requisição inválida" }, { status: 400 });
+    }
     console.error("Erro no servidor:", error);
     return NextResponse.json({ error: "Erro interno do servidor" }, { status: 500 });
   }
@@ -326,6 +424,8 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
+    const limited = await enforceRateLimit(request, "orders:read");
+    if (limited) return limited;
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
     const token = searchParams.get("token");
@@ -364,7 +464,7 @@ export async function GET(request: NextRequest) {
       if (orderError) {
         console.error("❌ Erro ao buscar pedido:", orderError);
         return NextResponse.json(
-          { error: "Pedido não encontrado", details: orderError.message },
+          { error: "Pedido não encontrado" },
           { status: 404 }
         );
       }

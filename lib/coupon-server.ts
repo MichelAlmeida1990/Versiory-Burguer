@@ -4,6 +4,7 @@ import {
   normalizeCouponCode,
   normalizePhone,
   CouponError,
+  COUPON_INVALID_MESSAGE,
   type CouponRow,
 } from "@/lib/coupons";
 
@@ -33,7 +34,7 @@ export async function resolveCouponDiscount(params: {
 }): Promise<{ coupon: CouponRow; discountCents: number; phone: string }> {
   const code = normalizeCouponCode(params.code);
   const phone = normalizePhone(params.phone);
-  if (!code) throw new CouponError("Informe o código do cupom");
+  if (!code) throw new CouponError(COUPON_INVALID_MESSAGE, 409);
 
   const { data, error } = await supabaseAdmin
     .from("coupons")
@@ -46,6 +47,15 @@ export async function resolveCouponDiscount(params: {
   }
 
   let usesByPhone = 0;
+  let usesGlobal = 0;
+  if (data && data.max_uses !== null && data.max_uses !== undefined) {
+    const { count } = await supabaseAdmin
+      .from("coupon_redemptions")
+      .select("id", { count: "exact", head: true })
+      .eq("coupon_id", data.id)
+      .is("restored_at", null);
+    usesGlobal = count || 0;
+  }
   if (data && data.max_uses_per_phone !== null && phone) {
     // Resgate restaurado por Pix expirado/cancelado não queima o cupom.
     let query = supabaseAdmin
@@ -64,14 +74,17 @@ export async function resolveCouponDiscount(params: {
     }
     usesByPhone = count || 0;
   }
-  if (data && data.max_uses_per_phone !== null && !phone) {
-    throw new CouponError("Informe seu telefone para usar este cupom");
+  if (!phone) {
+    // Cupom sempre vinculado a um telefone válido (anti-oráculo:
+    // mesma mensagem de cupom inexistente).
+    throw new CouponError(COUPON_INVALID_MESSAGE, 409);
   }
 
   const discountCents = couponDiscountCents({
     coupon: (data as CouponRow) || null,
     subtotalCents: params.subtotalCents,
     usesByPhone,
+    usesGlobal,
     phone,
   });
   return { coupon: data as CouponRow, discountCents, phone };

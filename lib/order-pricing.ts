@@ -17,6 +17,15 @@ export function pixDiscountCents(grossCents: number): number {
 
 export const MAX_QUANTITY_PER_ITEM = 99;
 export const MAX_ITEMS_PER_ORDER = 50;
+export const MAX_OPTIONS_PER_ITEM = 20;
+
+export interface CatalogOptionGroup {
+  id: string;
+  product_id: string;
+  name: string;
+  type: string; // 'single' | 'multiple'
+  required: boolean | null;
+}
 
 export interface CatalogProduct {
   id: string;
@@ -108,6 +117,9 @@ export function priceOrder(params: {
   // direto nas tabelas. Cupom/desconto Pix próprios só valem em "own".
   channel?: OrderChannel;
   channelPrices?: ChannelPrice[];
+  // Grupos de opções do catálogo: required/single impostos aqui.
+  // Ausente = chamador sem catálogo de grupos (testes/legado).
+  optionGroups?: CatalogOptionGroup[];
 }): PricedOrder {
   const { items, products, optionValues, deliveryType, paymentMethod } = params;
   const channel: OrderChannel = params.channel || "own";
@@ -176,6 +188,9 @@ export function priceOrder(params: {
     let unitCents = toCents(basePrice);
     const pricedOptions: PricedOption[] = [];
     const requestedOptions = Array.isArray(item.options) ? item.options : [];
+    if (requestedOptions.length > MAX_OPTIONS_PER_ITEM) {
+      throw new PricingError(`Opções demais para ${product.name}`);
+    }
     const seenOptionValues = new Set<string>();
 
     for (const opt of requestedOptions as any[]) {
@@ -203,6 +218,24 @@ export function priceOrder(params: {
 
     if (unitCents < 0) {
       throw new PricingError(`Preço inválido para ${product.name}`);
+    }
+
+    // required/single-choice impostos no servidor (front é só UX).
+    if (params.optionGroups) {
+      const selectedByGroup = new Map<string, number>();
+      for (const opt of pricedOptions) {
+        selectedByGroup.set(opt.option_id, (selectedByGroup.get(opt.option_id) || 0) + 1);
+      }
+      for (const group of params.optionGroups) {
+        if (group.product_id !== product.id) continue;
+        const selected = selectedByGroup.get(group.id) || 0;
+        if (group.required && selected === 0) {
+          throw new PricingError(`Escolha uma opção em "${group.name}" para ${product.name}`);
+        }
+        if (group.type === "single" && selected > 1) {
+          throw new PricingError(`Escolha só uma opção em "${group.name}" para ${product.name}`);
+        }
+      }
     }
 
     subtotalCents += unitCents * quantity;
