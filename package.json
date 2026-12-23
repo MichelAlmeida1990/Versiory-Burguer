@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@supabase/ssr": "^0.8.0",
-    "@supabase/supabase-js": "^2.39.0",
+    "@supabase/supabase-js": "^2.120.1",
     "@types/qrcode.react": "^1.0.5",
     "clsx": "^2.1.0",
     "framer-motion": "^10.16.0",
