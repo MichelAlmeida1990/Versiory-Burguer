@@ -1,6 +1,6 @@
 # 🍽️ Versiory Eats - Sistema Completo de Pedidos Online
 
-Sistema completo de cardápio digital e gestão de pedidos para restaurantes, desenvolvido com Next.js 15, TypeScript, Tailwind CSS e Supabase.
+Sistema completo de cardápio digital e gestão de pedidos para restaurantes, desenvolvido com Next.js 14, TypeScript, Tailwind CSS e Supabase.
 
 ## ✨ Funcionalidades
 
@@ -12,7 +12,7 @@ Sistema completo de cardápio digital e gestão de pedidos para restaurantes, de
 - ✅ Acompanhamento de pedidos em tempo real
 - ✅ Cupons de desconto
 - ✅ Taxa de entrega por bairro
-- ✅ Múltiplos métodos de pagamento (PIX, Cartão, Dinheiro)
+- ✅ Pix online via Mercado Pago (Orders API, webhook assinado) + cartão/dinheiro na entrega ou retirada
 
 ### 🛠️ Painel Admin
 - ✅ Dashboard com estatísticas
@@ -29,7 +29,7 @@ Sistema completo de cardápio digital e gestão de pedidos para restaurantes, de
 
 ## 🚀 Tecnologias
 
-- **Frontend**: Next.js 15 (App Router), React 18, TypeScript
+- **Frontend**: Next.js 14 (App Router), React 18, TypeScript
 - **Styling**: Tailwind CSS
 - **State Management**: Zustand
 - **Backend**: Supabase (PostgreSQL + Real-time)
@@ -132,3 +132,16 @@ Este projeto é para demonstração e portfólio.
 
 Desenvolvido para demonstração de habilidades em desenvolvimento full-stack.
 
+
+## 🧪 Testes
+
+```bash
+npm test        # Vitest (pricing, cupons, tokens, retenção, Pix/canal, limpeza)
+npm run build   # build de produção
+```
+
+## 🎬 Demo
+
+Produção: https://versioryburguer.vercel.app (cardápio demo).
+Roteiro de 2 minutos: home → cardápio → adicionar item → carrinho →
+checkout (entrega/retirada/mesa) → pedido aparece no admin e na cozinha (KDS).
