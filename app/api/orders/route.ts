@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from "next/server";
 import { priceOrder, PricingError } from "@/lib/order-pricing";
 import { supabaseAdmin } from "@/lib/supabase-server";

@@ -17,7 +17,7 @@ import { pixDiscountCents } from "@/lib/order-pricing";
 export default function CheckoutPage() {
   const router = useRouter();
   const { items, getTotal, clearCart, deliveryType: cartDeliveryType,
-    setDeliveryType: setCartDeliveryType, coupon: appliedCoupon } = useCartStore();
+    coupon: appliedCoupon } = useCartStore();
   const { freeShippingMin } = useStoreSettings();
   const [cepLoading, setCepLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -33,14 +33,13 @@ export default function CheckoutPage() {
     city: "",
     zipCode: "",
     paymentMethod: "pix" as "card" | "pix" | "cash",
-    deliveryType: cartDeliveryType as any,
   });
 
   useEffect(() => { setMounted(true); }, []);
 
   const subtotal = mounted ? getTotal() : 0;
-  const freeShipping = formData.deliveryType === "delivery" && !!freeShippingMin && subtotal >= freeShippingMin;
-  const effectiveFee = formData.deliveryType === "delivery" && !freeShipping ? deliveryFee : 0;
+  const freeShipping = cartDeliveryType === "delivery" && !!freeShippingMin && subtotal >= freeShippingMin;
+  const effectiveFee = cartDeliveryType === "delivery" && !freeShipping ? deliveryFee : 0;
   const couponDiscount = appliedCoupon ? Math.min(appliedCoupon.discount, subtotal) : 0;
   const total = subtotal + effectiveFee - couponDiscount;
 
@@ -86,7 +85,7 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (formData.deliveryType === "delivery" && !formData.address) {
+    if (cartDeliveryType === "delivery" && !formData.address) {
       toast.error("Preencha o endereço de entrega");
       return;
     }
@@ -115,6 +114,7 @@ export default function CheckoutPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...formData,
+            deliveryType: cartDeliveryType,
             items: items.map(item => ({
               product_id: item.product.id,
               quantity: item.quantity,
@@ -242,12 +242,10 @@ export default function CheckoutPage() {
               <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">
                 Tipo de Entrega
               </h2>
-              <div onClickCapture={() => setTimeout(() => {
-                const t = useCartStore.getState().deliveryType;
-                setFormData((prev) => ({ ...prev, deliveryType: t }));
-              }, 0)}>
-                <DeliveryToggle className="max-w-md" />
-              </div>
+              {/* Fonte única: deliveryType vive na cart store (persistida).
+                  Copiar p/ formData no mount pegava o padrão "delivery"
+                  antes da reidratação e mostrava taxa em retirada. */}
+              <DeliveryToggle className="max-w-md" />
             </div>
 
             {/* Dados Pessoais */}
@@ -305,7 +303,7 @@ export default function CheckoutPage() {
             </div>
 
             {/* Endereço (se delivery) */}
-            {formData.deliveryType === "delivery" && (
+            {cartDeliveryType === "delivery" && (
               <div className="bg-white border border-gray-100 shadow-sm rounded-lg p-4 md:p-6">
                 <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">Endereço de Entrega</h2>
                 <div className="space-y-3 md:space-y-4">
@@ -450,7 +448,7 @@ export default function CheckoutPage() {
                       <span>Subtotal</span>
                       <span>{formatCurrency(subtotal)}</span>
                     </div>
-                    {formData.deliveryType === "delivery" && (
+                    {cartDeliveryType === "delivery" && (
                       <div className="flex justify-between text-gray-600">
                         <span>Taxa de Entrega</span>
                         <span>{freeShipping ? "Grátis" : formatCurrency(effectiveFee)}</span>
