@@ -1,4 +1,4 @@
-# Plano de correção — Versiory Delivery (Versiory-Burguer)
+# Plano de correção — Versiory Eats (antes Versiory-Burguer)
 
 > Análise feita em 04/12/2026 sobre o repositório `MichelAlmeida1990/Versiory-Burguer`.
 > Último commit analisado: `99e3a5f` — 10/02/2026 ("Ultimas correções de produção").

@@ -142,6 +142,6 @@ npm run build   # build de produção
 
 ## 🎬 Demo
 
-Produção: https://versioryburguer.vercel.app (cardápio demo).
+Produção: https://versioryeats.vercel.app (cardápio demo).
 Roteiro de 2 minutos: home → cardápio → adicionar item → carrinho →
 checkout (entrega/retirada/mesa) → pedido aparece no admin e na cozinha (KDS).

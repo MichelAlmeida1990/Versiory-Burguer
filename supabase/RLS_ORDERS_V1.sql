@@ -1,6 +1,6 @@
 -- ============================================================================
 -- RLS_ORDERS_V1.sql — Etapa 1.1 (P1 — Crítico)
--- Trava o acesso a pedidos no Supabase (Versiory-Burguer)
+-- Trava o acesso a pedidos no Supabase (Versiory Eats)
 -- ============================================================================
 --
 -- COMO APLICAR: rodar no SQL Editor do Supabase (painel), no banco real.

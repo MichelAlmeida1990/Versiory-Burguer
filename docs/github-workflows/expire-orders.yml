@@ -9,5 +9,5 @@ jobs:
     steps:
       - name: Chamar varredura de expiração
         run: |
-          curl -fsS -X POST "https://versioryburguer.vercel.app/api/payments/expire" \
+          curl -fsS -X POST "https://versioryeats.vercel.app/api/payments/expire" \
             -H "Authorization: Bearer ${{ secrets.EATS_CRON_SECRET }}"
