@@ -39,6 +39,8 @@ async function expirePayments(request: NextRequest) {
     .select("id")
     .eq("status", "pending")
     .eq("payment_status", "not_required")
+    // Comanda de mesa também é pending/not_required: não expira sozinha.
+    .is("table_id", null)
     .lte("created_at", staleBefore)
     .limit(100);
   let expiredNonPix = 0;

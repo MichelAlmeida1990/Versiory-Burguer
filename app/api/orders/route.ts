@@ -27,6 +27,11 @@ import { readJsonBody, BodyTooLargeError } from "@/lib/rate-limit";
 import { validateCustomer, assertStoreGate, GateError, normalizeBrPhone } from "@/lib/store-gate";
 import { fetchStoreGateConfig } from "@/lib/store-gate-server";
 import { normalizePhone } from "@/lib/coupons";
+import {
+  checkPayOnDeliveryCap,
+  checkPayOnDeliveryPendingLimit,
+  PAY_ON_DELIVERY_PENDING_WINDOW_MINUTES,
+} from "@/lib/pay-on-delivery-limits";
 
 // Enriquece o pedido p/ acompanhamento: WhatsApp da loja, ETA
 // cadastrado, avaliação existente e cupom de recompra (se entregue).
@@ -305,6 +310,37 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: e.message }, { status: e.status });
       }
       throw e;
+    }
+
+    // Pagamento na entrega: teto por pedido e por telefone, antes de
+    // baixar estoque/queimar cupom.
+    if (effectivePaymentMethod !== "pix") {
+      const overCap = checkPayOnDeliveryCap(priced.items, priced.total);
+      if (overCap) {
+        return NextResponse.json({ error: overCap.error }, { status: overCap.status });
+      }
+      const since = new Date(
+        Date.now() - PAY_ON_DELIVERY_PENDING_WINDOW_MINUTES * 60_000
+      ).toISOString();
+      const { count, error: countError } = await supabaseAdmin
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("customer_phone", customer.phone)
+        .in("payment_method", ["cash", "card"])
+        .eq("payment_status", "not_required")
+        .eq("status", "pending")
+        .gte("created_at", since);
+      if (countError) {
+        logDbError("count_pending_pay_on_delivery", countError);
+        return NextResponse.json(
+          { error: "Não foi possível criar o pedido agora. Tente novamente em instantes." },
+          { status: 503 }
+        );
+      }
+      const overLimit = checkPayOnDeliveryPendingLimit(count || 0);
+      if (overLimit) {
+        return NextResponse.json({ error: overLimit.error }, { status: overLimit.status });
+      }
     }
 
     const fullAddress = [address, complement, neighborhood, city, zipCode].filter(Boolean).join(", ");

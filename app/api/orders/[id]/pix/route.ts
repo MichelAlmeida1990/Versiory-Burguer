@@ -43,8 +43,15 @@ export async function POST(
       payment: publicPayment(payment),
     });
   } catch (error: any) {
+    // Só campos técnicos no log: a mensagem do provedor pode trazer dados do pagador.
+    console.error("Erro ao gerar Pix:", {
+      name: error?.name ?? null,
+      code: error?.code ?? null,
+      status: error?.status ?? null,
+      mpStatus: error?.mpStatus ?? null,
+    });
     return NextResponse.json(
-      { error: error?.message || "Pix online indisponível no momento" },
+      { error: "Não foi possível gerar o Pix agora. Tente novamente." },
       { status: error?.status || 502 }
     );
   }
