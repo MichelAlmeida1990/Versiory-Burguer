@@ -101,6 +101,19 @@ describe("ajustes da revisão", () => {
     expect(s).toContain("cmd='SELECT' and qual='true'");
   });
 
+  it("SQL derruba leitura aberta de clientes, cupons, configurações e registros", () => {
+    const s = read("supabase/SECURITY_FIX_20270101.sql");
+    const bloco = s.slice(s.indexOf("-- leitura aberta cai em tudo"), s.indexOf("loop\n    execute format('drop policy"));
+    for (const t of [
+      "customer_audit", "customer_sessions", "customer_preferences", "customer_favorites",
+      "coupons", "coupon_redemptions", "store_payment_settings", "restaurant_settings",
+      "premises_settings", "delivery_settings", "delivery_zones", "admin_operations",
+      "api_rate_limits", "incidents", "order_reviews", "product_channel_prices",
+    ]) expect(bloco).toContain(`'${t}'`);
+    for (const t of ["products", "categories", "store_promotion_settings", "delivery_areas"])
+      expect(bloco).not.toContain(`'${t}'`);
+  });
+
   it("meus pedidos usa rota autenticada, sem dados pessoais", () => {
     const route = read("app/api/orders/mine/route.ts");
     expect(route).toContain("auth.getUser(");

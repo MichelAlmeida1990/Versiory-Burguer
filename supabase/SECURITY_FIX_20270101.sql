@@ -73,8 +73,8 @@ begin
 end $$;
 
 -- 6) Variantes com outros nomes: políticas que só exigem "estar logado" (ou
---    nada). Escrita cai em todas as tabelas do app; leitura cai em pedidos e
---    dados pessoais. Checagens de admin, dono ou token não casam.
+--    nada). Escrita cai em todas as tabelas do app; leitura cai em pedidos,
+--    dados pessoais, cupons, configurações e registros internos. Checagens de admin, dono ou token não casam.
 do $$
 declare
   p record;
@@ -108,9 +108,15 @@ begin
           'customer_preferences','customer_sessions','user_addresses','coupons','coupon_redemptions',
           'delivery_settings','delivery_zones','delivery_areas','restaurant_settings','premises_settings',
           'store_payment_settings','store_promotion_settings','admin_operations','api_rate_limits','incidents'))
+        -- leitura aberta cai em tudo que não é cardápio nem leitura pública
+        -- de propósito (store_promotion_settings e delivery_areas, seção 6b)
         or tablename in (
           'orders','order_items','order_item_options','order_status_history','payments','user_profiles',
-          'tables','customers','customer_addresses','user_addresses')
+          'tables','customers','customer_addresses','user_addresses',
+          'customer_audit','customer_favorites','customer_preferences','customer_sessions',
+          'coupons','coupon_redemptions','order_reviews','product_channel_prices',
+          'delivery_settings','delivery_zones','restaurant_settings','premises_settings',
+          'store_payment_settings','admin_operations','api_rate_limits','incidents')
       )
   loop
     execute format('drop policy if exists %I on public.%I', p.policyname, p.tablename);
