@@ -19,14 +19,7 @@ interface CustomerAuth {
 }
 
 // Simulação de banco de dados de clientes (em produção, usar Supabase tables separadas)
-const CUSTOMERS_DB: any[] = [
-  {
-    id: "1",
-    email: "cliente@demo.com",
-    name: "Cliente Demo",
-    password: "demo123"
-  }
-];
+const CUSTOMERS_DB: any[] = [];
 
 export const customerAuth: CustomerAuth = {
   user: null,

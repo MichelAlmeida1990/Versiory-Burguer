@@ -97,45 +97,24 @@ export default function PedidosPage() {
         return;
       }
 
-      // Caminho 2 — fallback por e-mail (fluxo antigo): só funciona
-      // enquanto o RLS não estiver aplicado; depois dele, a query
-      // direta retorna vazio e a lista passa a mostrar só os pedidos
-      // com token guardado neste aparelho.
+      // Caminho 2 — sem token neste aparelho: a API identifica o cliente
+      // pela sessão (Bearer) e lista os pedidos do e-mail dele.
       setTrackingMode("email");
-      const lastOrderEmail = userEmail ?? null;
-
-      if (!lastOrderEmail) {
+      if (!userEmail) {
         setOrders([]);
-        setLoading(false);
         return;
       }
-
-      // Filtrar pedidos usando email (prioritário) ou nome+telefone como fallback
-      let query = supabase
-        .from("orders")
-        .select(`
-          *,
-          order_items (
-            quantity,
-            products (name)
-          )
-        `);
-
-      // Prioridade: filtrar por email (mais preciso)
-      query = query.eq("customer_email", lastOrderEmail);
-
-      const { data, error } = await query
-        .order("created_at", { ascending: false })
-        .limit(50);
-
-      if (error) throw error;
-      if (data) {
-        // Filtro adicional de segurança: garantir que o email corresponde (se disponível)
-        const filteredData = lastOrderEmail
-          ? data.filter(order => order.customer_email === lastOrderEmail)
-          : data;
-        setOrders(filteredData);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        setOrders([]);
+        return;
       }
+      const response = await fetch("/api/orders/mine", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      setOrders(data.orders || []);
     } catch (error) {
       console.error("Erro ao carregar pedidos:", error);
       setOrders([]);

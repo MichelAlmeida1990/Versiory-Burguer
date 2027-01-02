@@ -1,0 +1,34 @@
+# Expira pedidos pendentes (Pix vencido e pagamento na entrega sem aceite)
+# a cada 15 minutos. O cron diário da Vercel (vercel.json) fica de reserva.
+# Secrets do repositório: CRON_SECRET (o mesmo da Vercel) e, opcional, EATS_BASE_URL.
+name: Expirar pedidos pendentes
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: expire-orders
+  cancel-in-progress: false
+
+jobs:
+  expire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Chamar /api/payments/expire
+        env:
+          EATS_BASE_URL: ${{ secrets.EATS_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Secret CRON_SECRET não configurado"
+            exit 1
+          fi
+          BASE_URL="${EATS_BASE_URL:-https://versioryeats.vercel.app}"
+          curl -fsS --connect-timeout 10 --max-time 60 -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "${BASE_URL%/}/api/payments/expire"
